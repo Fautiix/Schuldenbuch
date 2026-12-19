@@ -4,6 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Schuldenbuch</title>
+<meta name="theme-color" content="#0e0f13">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Schuldenbuch">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
   :root {
@@ -118,6 +126,41 @@
   .bon-ergebnis.minus .betrag { color: var(--minus); }
   .bon-foto { width: 100%; max-height: 180px; object-fit: contain; border-radius: 10px; background: #000; margin-bottom: 12px; cursor: zoom-in; }
   .bon-foto.gross { max-height: none; cursor: zoom-out; }
+
+  /* Liste: aufklappbare Einkäufe */
+  .listen-tabs { margin-bottom: 14px; }
+  .eintrag.klickbar { cursor: pointer; }
+  .eintrag .pfeil { color: var(--muted); font-size: 12px; transition: transform .15s; margin-left: 2px; }
+  .eintrag.offen .pfeil { transform: rotate(90deg); }
+  .details { margin: 0 10px 10px 62px; padding: 10px 14px; background: var(--card2); border-radius: 12px; font-size: 14px; }
+  .details .dpos { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+  .details .dpos:last-of-type { border-bottom: 0; }
+  .details .dpos span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .details .dpos .preis { font-variant-numeric: tabular-nums; }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: 6px; font-weight: 600; }
+  .tag.ich { background: #14532d; color: #bbf7d0; }
+  .tag.partner { background: #7c2d12; color: #fed7aa; }
+  .tag.beide { background: #312e81; color: #c7d2fe; }
+  .details .dfuss { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; color: var(--muted); font-size: 13px; gap: 10px; flex-wrap: wrap; }
+  @media (max-width: 560px) { .details { margin-left: 0; } }
+  .foto-gross { max-width: 100%; max-height: 85vh; border-radius: 12px; margin: auto; display: block; }
+
+  /* Übersicht */
+  .ueb-kopf { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+  .ueb-kopf .monatname { font-weight: 600; }
+  .ueb-gesamt { text-align: center; margin-bottom: 22px; }
+  .ueb-gesamt .betrag { font-size: 38px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .ueb-gesamt .satz { color: var(--muted); font-size: 14px; }
+  .ueb-zeile { display: flex; justify-content: space-between; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+  .ueb-zeile:last-child { border-bottom: 0; }
+  .ueb-zeile b { font-variant-numeric: tabular-nums; }
+  .ueb-zeile span { color: var(--muted); }
+  .ueb-titel { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 20px 2px 10px; font-weight: 600; }
+  .balken-zeile { margin-bottom: 12px; }
+  .balken-zeile .oben { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 5px; }
+  .balken-zeile .oben b { font-variant-numeric: tabular-nums; }
+  .balken-zeile .bahn { height: 10px; background: var(--card2); border-radius: 5px; overflow: hidden; }
+  .balken-zeile .bahn div { height: 100%; border-radius: 5px; }
 </style>
 </head>
 <body>
@@ -188,7 +231,11 @@
       </form>
     </div>
 
-    <div class="card" id="liste"></div>
+    <div class="card">
+      <div class="tabs listen-tabs"><button id="tabListe" class="active">Einträge</button><button id="tabUeber">Übersicht</button></div>
+      <div id="liste"></div>
+      <div id="uebersicht" class="hidden"></div>
+    </div>
   </section>
 </main>
 
@@ -218,6 +265,8 @@
     </div>
   </div>
 </div>
+
+<div class="overlay hidden" id="fotoView" style="align-items:center"><img id="fotoGross" class="foto-gross" alt="Kassenbon"></div>
 
 <div class="toast" id="toast"></div>
 
@@ -335,6 +384,7 @@ async function laden() {
   eintraege = data || [];
   zeichneStand();
   zeichneListe();
+  zeichneUebersicht();
 }
 
 function starteLive() {
@@ -452,6 +502,9 @@ $('eintragForm').onsubmit = async e => {
 /* ---------- Liste ---------- */
 const typText = { geteilt: '50/50', geliehen: 'vorgestreckt', rueckzahlung: 'zurückgezahlt' };
 const typIcon = { geteilt: '½', geliehen: '→', rueckzahlung: '↩' };
+const offen = new Set();
+const posCache = {};
+const istBon = e => e.gesamt != null;
 
 function zeichneListe() {
   if (!ich) return;
@@ -465,19 +518,100 @@ function zeichneListe() {
     const w = wirkungFuerMich(e);
     const wer = e.bezahlt_von === ich.id ? 'Du' : esc(name(e.bezahlt_von));
     const titel = e.beschreibung ? esc(e.beschreibung) : (e.typ === 'rueckzahlung' ? 'Rückzahlung' : '—');
-    html += `<div class="eintrag ${form.bearbeiteId === e.id ? 'bearbeitet' : ''}">
-      <div class="punkt">${typIcon[e.typ]}</div>
-      <div class="text"><div class="titel">${titel}</div><div class="meta">${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })} · ${wer} ${e.bezahlt_von === ich.id ? 'hast' : 'hat'} ${euro(Number(e.betrag))} bezahlt · ${typText[e.typ]}</div></div>
+    const bonE = istBon(e), auf = bonE && offen.has(e.id);
+    html += `<div class="eintrag ${form.bearbeiteId === e.id ? 'bearbeitet' : ''} ${bonE ? 'klickbar' : ''} ${auf ? 'offen' : ''}" ${bonE ? `data-auf="${e.id}"` : ''}>
+      <div class="punkt">${bonE ? '🧾' : typIcon[e.typ]}</div>
+      <div class="text"><div class="titel">${titel}</div><div class="meta">${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })} · ${wer} ${e.bezahlt_von === ich.id ? 'hast' : 'hat'} ${euro(Number(bonE ? e.gesamt : e.betrag))} bezahlt · ${bonE ? 'Kassenbon' : typText[e.typ]}${bonE ? ' <span class="pfeil">▶</span>' : ''}</div></div>
       <div class="wirkung ${w >= 0 ? 'plus' : 'minus'}">${w >= 0 ? '+' : '−'}${euro(Math.abs(w))}</div>
       <div class="ops">
         <button class="icon" title="Bearbeiten" data-edit="${e.id}">✎</button>
         <button class="icon" title="Löschen" data-del="${e.id}">✕</button>
       </div>
     </div>`;
+    if (auf) html += detailsHtml(e);
   }
   $('liste').innerHTML = html;
   $('liste').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => bearbeiten(b.dataset.edit));
   $('liste').querySelectorAll('[data-del]').forEach(b => b.onclick = () => loeschen(b.dataset.del));
+  $('liste').querySelectorAll('.ops button').forEach(b => b.addEventListener('click', ev => ev.stopPropagation()));
+  $('liste').querySelectorAll('[data-auf]').forEach(z => z.onclick = () => aufklappen(z.dataset.auf));
+  $('liste').querySelectorAll('[data-foto]').forEach(b => b.onclick = () => fotoZeigen(b.dataset.foto));
+}
+
+async function aufklappen(id) {
+  if (offen.has(id)) { offen.delete(id); zeichneListe(); return; }
+  offen.add(id); zeichneListe();
+  if (!posCache[id]) {
+    const { data, error } = await sb.from('bon_positionen').select('name,preis,gehoert,reihenfolge').eq('eintrag_id', id).order('reihenfolge');
+    posCache[id] = error ? [] : data;
+    zeichneListe();
+  }
+}
+
+function detailsHtml(e) {
+  const pos = posCache[e.id];
+  if (!pos) return '<div class="details">Lädt…</div>';
+  const wemTag = g => g == null ? '<span class="tag beide">Beide</span>' : g === ich.id ? '<span class="tag ich">Ich</span>' : `<span class="tag partner">${esc(name(g))}</span>`;
+  const liste = pos.length ? pos.map(p => `<div class="dpos"><span>${esc(p.name) || '—'}</span>${wemTag(p.gehoert)}<span class="preis">${euro(Number(p.preis))}</span></div>`).join('') : '<div class="dpos"><span>Keine Produkte gespeichert.</span></div>';
+  const zahlerIch = e.bezahlt_von === ich.id;
+  return `<div class="details">${liste}
+    <div class="dfuss"><span>Gesamt ${euro(Number(e.gesamt))} · ${zahlerIch ? esc(partnerName()) + ' schuldet dir' : 'Du schuldest ' + esc(partnerName())} ${euro(Number(e.betrag))}</span>
+    ${e.foto_pfad ? `<button class="btn small ghost" data-foto="${esc(e.foto_pfad)}">📷 Foto ansehen</button>` : ''}</div></div>`;
+}
+
+async function fotoZeigen(pfad) {
+  const { data, error } = await sb.storage.from('bons').createSignedUrl(pfad, 300);
+  if (error) { toast('Foto konnte nicht geladen werden'); return; }
+  $('fotoGross').src = data.signedUrl;
+  $('fotoView').classList.remove('hidden'); document.body.style.overflow = 'hidden';
+}
+$('fotoView').onclick = () => { $('fotoView').classList.add('hidden'); $('fotoGross').src = ''; document.body.style.overflow = ''; };
+
+/* ---------- Übersicht ---------- */
+let uebMonat = null;
+$('tabListe').onclick = () => tabWechsel(false);
+$('tabUeber').onclick = () => tabWechsel(true);
+function tabWechsel(ueb) {
+  $('tabListe').classList.toggle('active', !ueb); $('tabUeber').classList.toggle('active', ueb);
+  $('liste').classList.toggle('hidden', ueb); $('uebersicht').classList.toggle('hidden', !ueb);
+  if (ueb) zeichneUebersicht();
+}
+function monatPlus(ym, n) { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+
+function zeichneUebersicht() {
+  if (!ich || $('uebersicht').classList.contains('hidden')) return;
+  const jetzt = heute().slice(0, 7);
+  if (!uebMonat) uebMonat = jetzt;
+  const im = eintraege.filter(e => e.datum.slice(0, 7) === uebMonat);
+  let gesamt = 0, einkauf = 0, rueck = 0, nBon = 0;
+  const aus = {}; [ich, partner].filter(Boolean).forEach(p => aus[p.id] = 0);
+  for (const e of im) {
+    if (e.typ === 'rueckzahlung') { rueck += Number(e.betrag); continue; }
+    const v = Number(istBon(e) ? e.gesamt : e.betrag);
+    gesamt += v; aus[e.bezahlt_von] = (aus[e.bezahlt_von] || 0) + v;
+    if (istBon(e)) { einkauf += v; nBon++; }
+  }
+  const [y, m] = uebMonat.split('-').map(Number);
+  const mName = new Date(y, m - 1, 1).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+  const leute = [ich, partner].filter(Boolean);
+  const max = Math.max(1, ...leute.map(p => aus[p.id] || 0));
+  const farbe = p => p.id === ich.id ? 'var(--plus)' : 'var(--minus)';
+  $('uebersicht').innerHTML = `
+    <div class="ueb-kopf">
+      <button class="icon" id="mZurueck" title="Vorheriger Monat">‹</button>
+      <div class="monatname">${mName}</div>
+      <button class="icon" id="mVor" title="Nächster Monat" ${uebMonat >= jetzt ? 'disabled style="opacity:.3"' : ''}>›</button>
+    </div>
+    <div class="ueb-gesamt"><div class="betrag">${euro(r2(gesamt))}</div><div class="satz">zusammen ausgegeben</div></div>
+    <div class="ueb-zeile"><span>Einkäufe (Kassenbon${nBon ? ', ' + nBon + '×' : ''})</span><b>${euro(r2(einkauf))}</b></div>
+    <div class="ueb-zeile"><span>Sonstiges</span><b>${euro(r2(gesamt - einkauf))}</b></div>
+    <div class="ueb-zeile"><span>Zurückgezahlt</span><b>${euro(r2(rueck))}</b></div>
+    <div class="ueb-titel">Wer hat ausgelegt?</div>
+    ${leute.map(p => `<div class="balken-zeile"><div class="oben"><span>${p.id === ich.id ? 'Ich' : esc(p.name)}</span><b>${euro(r2(aus[p.id] || 0))}${gesamt ? ' · ' + Math.round((aus[p.id] || 0) / gesamt * 100) + ' %' : ''}</b></div>
+      <div class="bahn"><div style="width:${(aus[p.id] || 0) / max * 100}%;background:${farbe(p)}"></div></div></div>`).join('')}
+    ${!im.length ? '<div class="leer">Keine Einträge in diesem Monat.</div>' : ''}`;
+  $('mZurueck').onclick = () => { uebMonat = monatPlus(uebMonat, -1); zeichneUebersicht(); };
+  $('mVor').onclick = () => { if (uebMonat < jetzt) { uebMonat = monatPlus(uebMonat, 1); zeichneUebersicht(); } };
 }
 
 function bearbeiten(id) {
@@ -497,6 +631,8 @@ async function loeschen(id) {
   if (!confirm(`Eintrag „${e.beschreibung || typText[e.typ]}“ über ${euro(Number(e.betrag))} wirklich löschen?`)) return;
   const { error } = await sb.from('eintraege').delete().eq('id', id);
   if (error) { toast(uebersetze(error.message)); return; }
+  if (e.foto_pfad) sb.storage.from('bons').remove([e.foto_pfad]);
+  offen.delete(id); delete posCache[id];
   if (form.bearbeiteId === id) formLeeren();
   toast('Gelöscht');
   laden();
@@ -504,6 +640,12 @@ async function loeschen(id) {
 
 /* ---------- Kassenbon ---------- */
 let bon = { zahler: null, pos: [], summeBon: null };
+let gemerkt = {};
+const normName = s => String(s || '').toLowerCase().replace(/[^a-z0-9äöüß%,.]+/g, ' ').replace(/\s+/g, ' ').trim();
+async function zuordnungLaden() {
+  const { data } = await sb.from('produkt_zuordnung').select('name_norm,gehoert');
+  gemerkt = {}; (data || []).forEach(z => gemerkt[z.name_norm] = z.gehoert);
+}
 let tesseractLaden = null;
 
 function ladeTesseract() {
@@ -532,7 +674,7 @@ $('bonDatei').onchange = async () => {
   $('bonInhalt').classList.add('hidden'); $('bonLade').classList.remove('hidden');
   $('bonBalken').style.width = '0%'; $('bonLadeText').textContent = 'Texterkennung wird geladen…';
   try {
-    const bild = await bildVorbereiten(datei);
+    var bild = await bildVorbereiten(datei);
     $('bonFoto').src = bild.vorschau; $('bonFoto').classList.remove('gross');
     await ladeTesseract();
     $('bonLadeText').textContent = 'Bon wird gelesen…';
@@ -540,14 +682,16 @@ $('bonDatei').onchange = async () => {
       logger: m => { if (m.status === 'recognizing text') $('bonBalken').style.width = Math.round(m.progress * 100) + '%'; }
     });
     const erg = bonAuswerten(data.text || '');
-    bon = { zahler: ich.id, pos: erg.pos, summeBon: erg.summe };
+    await zuordnungLaden();
+    erg.pos.forEach(p => { const g = gemerkt[normName(p.name)]; if (g !== undefined) { p.wem = g === null ? 'beide' : g === ich.id ? 'ich' : 'partner'; p.gemerkt = true; } });
+    bon = { zahler: ich.id, pos: erg.pos, summeBon: erg.summe, foto: bild.foto };
     if (erg.laden) $('bonLaden').value = erg.laden; else $('bonLaden').value = '';
     $('bonDatum').value = heute();
     if (!bon.pos.length) toast('Keine Produkte erkannt – bitte von Hand eintragen.');
   } catch (err) {
     console.error(err);
     toast(err.message || 'Fehler beim Lesen');
-    bon = { zahler: ich.id, pos: [], summeBon: null };
+    bon = { zahler: ich.id, pos: [], summeBon: null, foto: (typeof bild !== 'undefined' && bild) ? bild.foto : null };
     $('bonDatum').value = heute();
   }
   $('bonLade').classList.add('hidden'); $('bonInhalt').classList.remove('hidden');
@@ -564,6 +708,10 @@ function bildVorbereiten(datei) {
       const c = document.createElement('canvas'); c.width = w; c.height = hh;
       const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, w, hh);
       const vorschau = c.toDataURL('image/jpeg', 0.7);
+      // kleineres Foto zum Speichern
+      const fs = Math.min(1, 1400 / Math.max(w, hh)), c2 = document.createElement('canvas');
+      c2.width = Math.round(w * fs); c2.height = Math.round(hh * fs);
+      c2.getContext('2d').drawImage(c, 0, 0, c2.width, c2.height);
       const d = ctx.getImageData(0, 0, w, hh), p = d.data;
       for (let i = 0; i < p.length; i += 4) {
         let g = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
@@ -571,7 +719,7 @@ function bildVorbereiten(datei) {
         p[i] = p[i + 1] = p[i + 2] = g;
       }
       ctx.putImageData(d, 0, 0);
-      c.toBlob(blob => ok({ blob, vorschau }), 'image/png');
+      c2.toBlob(foto => c.toBlob(blob => ok({ blob, vorschau, foto }), 'image/png'), 'image/jpeg', 0.75);
       URL.revokeObjectURL(img.src);
     };
     img.onerror = () => fehler(new Error('Foto konnte nicht geöffnet werden.'));
@@ -606,7 +754,7 @@ function zeichneBon() {
   $('alleP').textContent = partnerName();
   const pn = esc(partnerName());
   $('bonPos').innerHTML = bon.pos.length ? bon.pos.map((p, i) => `<div class="pos" data-i="${i}">
-      <input class="name" value="${esc(p.name)}" placeholder="Produkt">
+      <input class="name" value="${esc(p.name)}" placeholder="Produkt" ${p.gemerkt ? 'title="Zuordnung gemerkt" style="border-color:#3b3f63"' : ''}>
       <input class="preis" inputmode="decimal" value="${p.preis ? p.preis.toLocaleString('de-DE', { minimumFractionDigits: 2 }) : ''}" placeholder="0,00">
       <div class="seg">${[['ich', 'Ich'], ['partner', pn], ['beide', 'Beide']].map(([w, t]) => `<button type="button" data-w="${w}" class="${p.wem === w ? 'active' : ''}">${t}</button>`).join('')}</div>
       <button type="button" class="icon x" title="Entfernen">✕</button>
@@ -642,7 +790,7 @@ function bonRechnen() {
   else if (zahlerIchBin) { el.classList.add('plus'); el.innerHTML = `<div class="betrag">${euro(schuld)}</div><div class="satz">${esc(partnerName())} schuldet dir</div>`; }
   else { el.classList.add('minus'); el.innerHTML = `<div class="betrag">${euro(schuld)}</div><div class="satz">Du schuldest ${esc(partnerName())}</div>`; }
   $('bonEintragen').disabled = schuld <= 0;
-  bon.schuld = schuld;
+  bon.schuld = schuld; bon.gesamt = gesamt;
 }
 
 $('bonEintragen').onclick = async () => {
@@ -650,19 +798,33 @@ $('bonEintragen').onclick = async () => {
   if (!(bon.schuld > 0)) return;
   if (bon.pos.some(p => !p.preis)) { $('bonErr').textContent = 'Bei einem Produkt fehlt der Preis.'; return; }
   const ladenName = $('bonLaden').value.trim();
-  $('bonEintragen').disabled = true;
-  const { error } = await sb.from('eintraege').insert({
-    betrag: bon.schuld, bezahlt_von: bon.zahler, typ: 'geliehen',
-    beschreibung: `Einkauf${ladenName ? ' ' + ladenName : ''} (Kassenbon)`, datum: $('bonDatum').value || heute()
-  });
-  $('bonEintragen').disabled = false;
-  if (error) { $('bonErr').textContent = uebersetze(error.message); return; }
+  $('bonEintragen').disabled = true; $('bonEintragen').textContent = 'Wird gespeichert…';
+  const fertig = () => { $('bonEintragen').disabled = false; $('bonEintragen').textContent = 'Eintragen'; };
+  const { data: neu, error } = await sb.from('eintraege').insert({
+    betrag: bon.schuld, gesamt: bon.gesamt, bezahlt_von: bon.zahler, typ: 'geliehen',
+    beschreibung: `Einkauf${ladenName ? ' ' + ladenName : ''}`, datum: $('bonDatum').value || heute()
+  }).select('id').single();
+  if (error) { fertig(); $('bonErr').textContent = uebersetze(error.message); return; }
+  const gehoertId = w => w === 'beide' ? null : w === 'ich' ? ich.id : partner.id;
+  const positionen = bon.pos.map((p, i) => ({ eintrag_id: neu.id, reihenfolge: i, name: p.name.trim(), preis: p.preis, gehoert: gehoertId(p.wem) }));
+  const r1 = await sb.from('bon_positionen').insert(positionen);
+  if (r1.error) console.error(r1.error);
+  const merken = {}; bon.pos.forEach(p => { const n = normName(p.name); if (n.length >= 2) merken[n] = { name_norm: n, gehoert: gehoertId(p.wem), updated_at: new Date().toISOString() }; });
+  if (Object.keys(merken).length) { const r3 = await sb.from('produkt_zuordnung').upsert(Object.values(merken)); if (r3.error) console.error(r3.error); }
+  if (bon.foto) {
+    const pfad = `${neu.id}.jpg`;
+    const up = await sb.storage.from('bons').upload(pfad, bon.foto, { contentType: 'image/jpeg' });
+    if (!up.error) await sb.from('eintraege').update({ foto_pfad: pfad }).eq('id', neu.id);
+    else console.error(up.error);
+  }
+  fertig();
   bonSchliessen();
   toast('Kassenbon eingetragen ✔');
   laden();
 };
 
 /* ---------- Los ---------- */
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') setTimeout(start, 0); });
 start();
 </script>
