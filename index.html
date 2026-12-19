@@ -110,6 +110,9 @@
   .pos { display: grid; grid-template-columns: 1fr 84px auto 28px; gap: 6px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
   .pos input { padding: 8px 10px; border-radius: 9px; font-size: 14px; }
   .pos .preis { text-align: right; font-variant-numeric: tabular-nums; }
+  .preisbox .unter { font-size: 11px; color: var(--muted); text-align: right; margin-top: 3px; line-height: 1.3; }
+  .preisbox .unter:empty { display: none; }
+  .preisbox .halb { color: #c7d2fe; font-weight: 600; }
   .pos .seg { padding: 3px; gap: 2px; }
   .pos .seg button { padding: 6px 9px; font-size: 13px; flex: none; }
   .pos .seg button.active[data-w="ich"] { background: #14532d; color: #bbf7d0; }
@@ -552,7 +555,7 @@ function detailsHtml(e) {
   const pos = posCache[e.id];
   if (!pos) return '<div class="details">Lädt…</div>';
   const wemTag = g => g == null ? '<span class="tag beide">Beide</span>' : g === ich.id ? '<span class="tag ich">Ich</span>' : `<span class="tag partner">${esc(name(g))}</span>`;
-  const liste = pos.length ? pos.map(p => `<div class="dpos"><span>${esc(p.name) || '—'}</span>${wemTag(p.gehoert)}<span class="preis">${euro(Number(p.preis))}</span></div>`).join('') : '<div class="dpos"><span>Keine Produkte gespeichert.</span></div>';
+  const liste = pos.length ? pos.map(p => `<div class="dpos"><span>${esc(p.name) || '—'}</span>${wemTag(p.gehoert)}<span class="preis">${euro(Number(p.preis))}${p.gehoert == null ? ` <small style="color:var(--muted)">(je ${euro(r2(p.preis / 2))})</small>` : ''}</span></div>`).join('') : '<div class="dpos"><span>Keine Produkte gespeichert.</span></div>';
   const zahlerIch = e.bezahlt_von === ich.id;
   return `<div class="details">${liste}
     <div class="dfuss"><span>Gesamt ${euro(Number(e.gesamt))} · ${zahlerIch ? esc(partnerName()) + ' schuldet dir' : 'Du schuldest ' + esc(partnerName())} ${euro(Number(e.betrag))}</span>
@@ -735,17 +738,29 @@ function bonAuswerten(text) {
   const shops = ['REWE','EDEKA','ALDI','LIDL','KAUFLAND','PENNY','NETTO','NORMA','DM','ROSSMANN','REAL','GLOBUS','MARKTKAUF','TEGUT','HIT','NAH UND GUT','FAMILA','COMBI','MÜLLER'];
   for (const z of zeilen.slice(0, 6)) { const s = shops.find(n => z.toUpperCase().includes(n)); if (s) { laden = s.charAt(0) + s.slice(1).toLowerCase(); break; } }
   for (const z of zeilen) {
-    const m = z.match(/^(.*?)\s+(-?\d{1,4})\s?[,.]\s?(\d{2})\s?(-)?\s*([A-Z*]{1,2}|\d)?\s*$/);
+    const m = z.match(/^(.*?)\s+(-?\d{1,4})\s?[,.]\s?(\d{2})\s?(-)?\s*(?:€|EUR)?\s*(-)?\s*([A-Z*]{1,2}|\d)?\s*$/i);
     if (ende.test(z)) { if (m) summe = parseFloat(m[2] + '.' + m[3]); if (pos.length) break; else continue; }
     if (!m || ignorieren.test(z)) continue;
     let name = m[1].replace(/[|_~"'`]/g, '').replace(/\s*\d+\s*[xX*]\s*$/, '').trim();
-    if (/^\d+([,.]\d+)?\s*(kg|x|X|\*|St|Stk)?\s*[xX*]?\s*\d*[,.]?\d*\s*(EUR|€)?(\/kg)?$/i.test(name)) continue; // Mengenzeile wie "2 x 0,99"
+    if (!/pfand/i.test(name) && /^\d+([,.]\d+)?\s*(kg|x|X|\*|St|Stk)?\s*[xX*]?\s*\d*[,.]?\d*\s*(EUR|€)?(\/kg)?$/i.test(name)) continue; // Mengenzeile wie "2 x 0,99"
     if (name.replace(/[^A-Za-zÄÖÜäöüß]/g, '').length < 2) continue;
     let preis = parseFloat(m[2] + '.' + m[3]);
-    if (m[4] === '-' || /pfand.?r[üu]ck|rabatt|leergut/i.test(name)) preis = -Math.abs(preis);
+    if (m[4] === '-' || m[5] === '-' || /pfand.?r[üu]ck|rabatt|leergut/i.test(name)) preis = -Math.abs(preis);
+    // Pfand gehört zum Produkt davor → dort mitrechnen
+    const vorher = pos[pos.length - 1];
+    if (/pfand/i.test(name) && preis > 0 && !/r[üu]ck|leergut/i.test(name) && vorher && vorher.preis > 0) {
+      vorher.pfand = r2((vorher.pfand || 0) + preis); vorher.preis = r2(vorher.preis + preis); continue;
+    }
     pos.push({ name: name.slice(0, 50), preis, wem: 'beide' });
   }
   return { pos, summe, laden };
+}
+
+function unterText(p) {
+  const t = [];
+  if (p.wem === 'beide' && p.preis) t.push(`<span class="halb">je ${euro(r2(p.preis / 2))}</span>`);
+  if (p.pfand) t.push(`inkl. ${euro(p.pfand)} Pfand`);
+  return t.join('<br>');
 }
 
 function zeichneBon() {
@@ -755,15 +770,15 @@ function zeichneBon() {
   const pn = esc(partnerName());
   $('bonPos').innerHTML = bon.pos.length ? bon.pos.map((p, i) => `<div class="pos" data-i="${i}">
       <input class="name" value="${esc(p.name)}" placeholder="Produkt" ${p.gemerkt ? 'title="Zuordnung gemerkt" style="border-color:#3b3f63"' : ''}>
-      <input class="preis" inputmode="decimal" value="${p.preis ? p.preis.toLocaleString('de-DE', { minimumFractionDigits: 2 }) : ''}" placeholder="0,00">
+      <div class="preisbox"><input class="preis" inputmode="decimal" value="${p.preis ? p.preis.toLocaleString('de-DE', { minimumFractionDigits: 2 }) : ''}" placeholder="0,00"><div class="unter">${unterText(p)}</div></div>
       <div class="seg">${[['ich', 'Ich'], ['partner', pn], ['beide', 'Beide']].map(([w, t]) => `<button type="button" data-w="${w}" class="${p.wem === w ? 'active' : ''}">${t}</button>`).join('')}</div>
       <button type="button" class="icon x" title="Entfernen">✕</button>
     </div>`).join('') : '<div class="leer" style="padding:16px 0">Noch keine Produkte.</div>';
   $('bonPos').querySelectorAll('.pos').forEach(row => {
     const i = +row.dataset.i;
     row.querySelector('.name').oninput = e => { bon.pos[i].name = e.target.value; };
-    row.querySelector('.preis').oninput = e => { const s = String(e.target.value).trim().replace(/\s|€/g, ''); const neg = s.startsWith('-'); const n = parseBetrag(s.replace('-', '')); bon.pos[i].preis = n ? (neg ? -n : n) : 0; bonRechnen(); };
-    row.querySelectorAll('.seg button').forEach(b => b.onclick = () => { bon.pos[i].wem = b.dataset.w; row.querySelectorAll('.seg button').forEach(x => x.classList.toggle('active', x === b)); bonRechnen(); });
+    row.querySelector('.preis').oninput = e => { const s = String(e.target.value).trim().replace(/\s|€/g, ''); const neg = s.startsWith('-'); const n = parseBetrag(s.replace('-', '')); bon.pos[i].preis = n ? (neg ? -n : n) : 0; row.querySelector('.unter').innerHTML = unterText(bon.pos[i]); bonRechnen(); };
+    row.querySelectorAll('.seg button').forEach(b => b.onclick = () => { bon.pos[i].wem = b.dataset.w; row.querySelectorAll('.seg button').forEach(x => x.classList.toggle('active', x === b)); row.querySelector('.unter').innerHTML = unterText(bon.pos[i]); bonRechnen(); });
     row.querySelector('.x').onclick = () => { bon.pos.splice(i, 1); zeichneBon(); };
   });
   bonRechnen();
