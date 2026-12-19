@@ -216,7 +216,6 @@
       <form id="eintragForm">
         <div class="field"><div class="seg" id="segZahler"></div></div>
         <div class="field"><div class="seg" id="segTyp">
-          <button type="button" data-typ="geteilt">Bezahlt</button>
           <button type="button" data-typ="geliehen">Vorgestreckt</button>
           <button type="button" data-typ="rueckzahlung">Zurückgezahlt</button>
         </div></div>
@@ -289,7 +288,7 @@ let partner = null;      // { id, name } oder null
 let personen = [];
 let eintraege = [];
 let modus = 'login';
-let form = { zahler: null, typ: 'geteilt', bearbeiteId: null };
+let form = { zahler: null, typ: 'geliehen', bearbeiteId: null };
 let kanal = null;
 
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200); }
@@ -474,6 +473,7 @@ function parseBetrag(s) {
 
 function formLeeren() {
   form.bearbeiteId = null;
+  if (form.typ === 'geteilt') form.typ = 'geliehen';
   $('fBetrag').value = ''; $('fText').value = ''; $('fDatum').value = heute();
   $('formTitel').textContent = 'Neuer Eintrag';
   $('speichernBtn').textContent = 'Eintragen';
