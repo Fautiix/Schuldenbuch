@@ -7,90 +7,88 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
   :root {
-    --bg: #f4f1ec; --card: #ffffff; --ink: #1f2328; --muted: #6b6f76; --line: #e4dfd6;
-    --plus: #1e8a5a; --plus-bg: #e5f4ec; --minus: #c2410c; --minus-bg: #fdeee5;
-    --accent: #3b5bdb; --accent-dark: #2f4ac0; --radius: 14px;
+    --bg: #0e0f13; --card: #17181e; --card2: #1e2028; --ink: #ecedf1; --muted: #8b8e99; --line: #262833;
+    --plus: #34d399; --minus: #fb923c; --accent: #818cf8; --radius: 18px;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); font-size: 15px; }
-  button, input, select { font: inherit; }
+  html { color-scheme: dark; background: var(--bg); }
+  body { margin: 0; font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: radial-gradient(1200px 600px at 50% -200px, #1b1d2b 0%, var(--bg) 60%) fixed; color: var(--ink); font-size: 15px; -webkit-font-smoothing: antialiased; }
+  button, input, select { font: inherit; color: inherit; }
   .hidden { display: none !important; }
-  header { display: flex; align-items: center; justify-content: space-between; padding: 18px 28px; max-width: 1150px; margin: 0 auto; }
-  header h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
-  header .who { color: var(--muted); font-size: 14px; display: flex; gap: 12px; align-items: center; }
-  main { max-width: 1150px; margin: 0 auto; padding: 0 28px 40px; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 22px 20px 8px; max-width: 680px; margin: 0 auto; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
+  header .who { color: var(--muted); font-size: 14px; display: flex; gap: 10px; align-items: center; }
+  main { max-width: 680px; margin: 0 auto; padding: 0 20px 60px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; }
-  .btn { border: 0; border-radius: 10px; padding: 10px 16px; cursor: pointer; background: var(--accent); color: #fff; font-weight: 600; }
-  .btn:hover { background: var(--accent-dark); }
+  .btn { border: 0; border-radius: 12px; padding: 11px 18px; cursor: pointer; background: var(--accent); color: #0e0f13; font-weight: 600; transition: filter .15s; }
+  .btn:hover { filter: brightness(1.1); }
   .btn.ghost { background: transparent; color: var(--muted); border: 1px solid var(--line); font-weight: 500; }
-  .btn.ghost:hover { background: #f7f5f1; color: var(--ink); }
-  .btn.small { padding: 6px 10px; font-size: 13px; }
+  .btn.ghost:hover { color: var(--ink); border-color: #3a3d4a; }
+  .btn.small { padding: 6px 12px; font-size: 13px; }
   .btn:disabled { opacity: .5; cursor: default; }
-  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 5px; font-weight: 500; }
-  input, select { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); }
-  input:focus, select:focus { outline: 2px solid #c7d2fe; border-color: var(--accent); }
-  .err { color: var(--minus); font-size: 14px; margin-top: 10px; min-height: 1em; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  input, select { width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card2); }
+  input::placeholder { color: #5d606c; }
+  input:focus { outline: none; border-color: var(--accent); }
+  input[type=date]::-webkit-calendar-picker-indicator { filter: invert(.7); }
+  .err { color: var(--minus); font-size: 14px; margin-top: 10px; }
+  .err:empty { display: none; }
 
-  /* Login */
-  .login { max-width: 380px; margin: 60px auto; }
-  .login h2 { margin: 0 0 4px; }
-  .login p { color: var(--muted); margin: 0 0 18px; }
+  .login { max-width: 380px; margin: 50px auto; }
+  .login h2 { margin: 0 0 4px; font-size: 22px; }
+  .login p { color: var(--muted); margin: 0 0 20px; }
   .login .field { margin-bottom: 12px; }
-  .tabs { display: flex; gap: 6px; margin-bottom: 18px; background: #f4f1ec; padding: 4px; border-radius: 10px; }
-  .tabs button { flex: 1; border: 0; background: transparent; padding: 8px; border-radius: 8px; cursor: pointer; color: var(--muted); }
-  .tabs button.active { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .tabs { display: flex; gap: 4px; margin-bottom: 18px; background: var(--card2); padding: 4px; border-radius: 12px; }
+  .tabs button { flex: 1; border: 0; background: transparent; padding: 8px; border-radius: 9px; cursor: pointer; color: var(--muted); }
+  .tabs button.active { background: var(--line); color: var(--ink); font-weight: 600; }
 
-  /* Stand */
-  .stand { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 20px; padding: 26px 28px; }
-  .stand .label { color: var(--muted); font-size: 14px; margin-bottom: 4px; }
-  .stand .satz { font-size: 26px; font-weight: 700; letter-spacing: -0.01em; }
-  .stand .satz .betrag { font-variant-numeric: tabular-nums; }
-  .stand.plus { background: var(--plus-bg); border-color: #bfe3cf; }
+  .stand { text-align: center; padding: 34px 20px 28px; margin: 14px 0 16px; background: transparent; border: 0; }
+  .stand .label { color: var(--muted); font-size: 14px; margin-bottom: 8px; }
+  .stand .betrag { font-size: 52px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .stand .satz { color: var(--muted); margin-top: 8px; font-size: 16px; }
   .stand.plus .betrag { color: var(--plus); }
-  .stand.minus { background: var(--minus-bg); border-color: #f6cdb5; }
   .stand.minus .betrag { color: var(--minus); }
+  .stand .btn { margin-top: 18px; background: var(--card2); color: var(--ink); border: 1px solid var(--line); }
 
-  .grid { display: grid; grid-template-columns: 360px 1fr; gap: 20px; align-items: start; }
-  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } header, main { padding-left: 16px; padding-right: 16px; } .stand { flex-direction: column; align-items: flex-start; } }
-
-  .form h3, .liste h3 { margin: 0 0 16px; font-size: 16px; }
+  .form { margin-bottom: 16px; }
   .form .field { margin-bottom: 14px; }
-  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .seg { display: flex; gap: 6px; }
-  .seg button { flex: 1; padding: 9px 6px; border: 1px solid var(--line); background: #fff; border-radius: 10px; cursor: pointer; color: var(--muted); font-size: 14px; }
-  .seg button.active { border-color: var(--accent); color: var(--accent); background: #eef2ff; font-weight: 600; }
-  .hinweis { font-size: 13px; color: var(--muted); background: #f7f5f1; border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr 150px; gap: 10px; }
+  @media (max-width: 600px) { .row { grid-template-columns: 1fr 1fr; } .row .datum-feld { grid-column: span 2; } .stand .betrag { font-size: 42px; } }
+  .seg { display: flex; gap: 4px; background: var(--card2); padding: 4px; border-radius: 12px; }
+  .seg button { flex: 1; padding: 9px 6px; border: 0; background: transparent; border-radius: 9px; cursor: pointer; color: var(--muted); font-size: 14px; }
+  .seg button.active { background: var(--line); color: var(--ink); font-weight: 600; }
+  .seg button:disabled { cursor: default; opacity: .5; }
+  .hinweis { font-size: 13px; color: var(--muted); margin: 2px 2px 14px; min-height: 1.2em; }
   .form .actions { display: flex; gap: 8px; }
   .form .actions .btn:first-child { flex: 1; }
+  .form-titel { font-size: 13px; color: var(--accent); margin: 0 0 12px; font-weight: 600; }
 
-  .liste .kopf { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
-  .liste .kopf h3 { margin: 0; }
-  .liste .kopf input { max-width: 240px; }
-  .monat { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 0 6px; font-weight: 600; }
-  .eintrag { display: grid; grid-template-columns: 70px 1fr auto auto; gap: 14px; align-items: center; padding: 11px 4px; border-bottom: 1px solid var(--line); }
-  .eintrag:last-child { border-bottom: 0; }
-  .eintrag .datum { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
-  .eintrag .text { min-width: 0; }
-  .eintrag .text .titel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .eintrag .text .meta { font-size: 13px; color: var(--muted); }
-  .eintrag .wirkung { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .monat { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 22px 4px 8px; font-weight: 600; }
+  .monat:first-child { margin-top: 0; }
+  .eintrag { display: flex; gap: 14px; align-items: center; padding: 13px 10px; border-radius: 12px; }
+  .eintrag:hover { background: var(--card2); }
+  .eintrag .punkt { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-size: 16px; background: var(--card2); flex: none; }
+  .eintrag .text { flex: 1; min-width: 0; }
+  .eintrag .titel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .eintrag .meta { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .eintrag .wirkung { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .eintrag .wirkung.plus { color: var(--plus); }
   .eintrag .wirkung.minus { color: var(--minus); }
-  .eintrag .wirkung small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
-  .eintrag .ops { display: flex; gap: 4px; opacity: .35; transition: opacity .15s; }
-  .eintrag:hover .ops { opacity: 1; }
-  .eintrag.bearbeitet { background: #eef2ff; border-radius: 8px; }
+  .eintrag .ops { display: flex; gap: 2px; opacity: 0; transition: opacity .15s; }
+  .eintrag:hover .ops, .eintrag.bearbeitet .ops { opacity: 1; }
+  @media (hover: none) { .eintrag .ops { opacity: .6; } }
+  .eintrag.bearbeitet { background: var(--card2); outline: 1px solid var(--accent); }
   .leer { color: var(--muted); text-align: center; padding: 30px 0; }
-  .icon { border: 0; background: transparent; cursor: pointer; padding: 6px; border-radius: 8px; color: var(--muted); }
-  .icon:hover { background: #f4f1ec; color: var(--ink); }
-  .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .icon { border: 0; background: transparent; cursor: pointer; padding: 7px; border-radius: 8px; color: var(--muted); font-size: 14px; }
+  .icon:hover { background: var(--line); color: var(--ink); }
+  .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 18px; border-radius: 12px; font-size: 14px; font-weight: 500; opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.show { opacity: 1; }
 </style>
 </head>
 <body>
 
 <header>
-  <h1>💶 Schuldenbuch</h1>
+  <h1>Schuldenbuch</h1>
   <div class="who hidden" id="who"><span id="whoName"></span><button class="btn ghost small" id="logoutBtn">Abmelden</button></div>
 </header>
 
@@ -125,52 +123,37 @@
 
   <!-- App -->
   <section id="appView" class="hidden">
-    <div class="card stand" id="stand">
-      <div>
-        <div class="label">Aktueller Stand</div>
-        <div class="satz" id="standSatz">…</div>
-      </div>
-      <button class="btn" id="ausgleichBtn">Ausgleichen</button>
+    <div class="stand" id="stand">
+      <div class="label">Aktueller Stand</div>
+      <div class="betrag" id="standBetrag">…</div>
+      <div class="satz" id="standSatz"></div>
+      <button class="btn small" id="ausgleichBtn">Ausgleichen</button>
     </div>
 
-    <div class="grid">
-      <div class="card form">
-        <h3 id="formTitel">Neuer Eintrag</h3>
-        <form id="eintragForm">
-          <div class="field">
-            <label>Wer hat bezahlt?</label>
-            <div class="seg" id="segZahler"></div>
-          </div>
-          <div class="field">
-            <label>Art</label>
-            <div class="seg" id="segTyp">
-              <button type="button" data-typ="geteilt">Geteilt 50/50</button>
-              <button type="button" data-typ="geliehen">Ausgelegt / geliehen</button>
-              <button type="button" data-typ="rueckzahlung">Zurückgezahlt</button>
-            </div>
-          </div>
-          <div class="hinweis" id="hinweis"></div>
-          <div class="row2">
-            <div class="field"><label>Betrag (€)</label><input id="fBetrag" inputmode="decimal" placeholder="0,00" required></div>
-            <div class="field"><label>Datum</label><input id="fDatum" type="date" required></div>
-          </div>
-          <div class="field"><label>Wofür?</label><input id="fText" maxlength="120" placeholder="z. B. Einkauf, Kino, Tanken"></div>
-          <div class="actions">
-            <button class="btn" id="speichernBtn">Eintragen</button>
-            <button type="button" class="btn ghost hidden" id="abbrechenBtn">Abbrechen</button>
-          </div>
-          <div class="err" id="formErr"></div>
-        </form>
-      </div>
-
-      <div class="card liste">
-        <div class="kopf">
-          <h3>Einträge</h3>
-          <input id="suche" placeholder="Suchen…">
+    <div class="card form">
+      <div class="form-titel" id="formTitel">Neuer Eintrag</div>
+      <form id="eintragForm">
+        <div class="field"><div class="seg" id="segZahler"></div></div>
+        <div class="field"><div class="seg" id="segTyp">
+          <button type="button" data-typ="geteilt">Geteilt</button>
+          <button type="button" data-typ="geliehen">Ausgelegt</button>
+          <button type="button" data-typ="rueckzahlung">Zurückgezahlt</button>
+        </div></div>
+        <div class="row field">
+          <input id="fBetrag" inputmode="decimal" placeholder="Betrag €" required>
+          <input id="fText" maxlength="120" placeholder="Wofür?">
+          <input id="fDatum" class="datum-feld" type="date" required>
         </div>
-        <div id="liste"></div>
-      </div>
+        <div class="hinweis" id="hinweis"></div>
+        <div class="actions">
+          <button class="btn" id="speichernBtn">Eintragen</button>
+          <button type="button" class="btn ghost hidden" id="abbrechenBtn">Abbrechen</button>
+        </div>
+        <div class="err" id="formErr"></div>
+      </form>
     </div>
+
+    <div class="card" id="liste"></div>
   </section>
 </main>
 
@@ -311,16 +294,17 @@ const stand = () => Math.round(eintraege.reduce((s, e) => s + wirkungFuerMich(e)
 function zeichneStand() {
   const s = stand(), el = $('stand');
   el.classList.remove('plus', 'minus');
+  $('standBetrag').textContent = euro(Math.abs(s));
   if (Math.abs(s) < 0.005) {
-    $('standSatz').innerHTML = 'Alles ausgeglichen 🎉';
+    $('standSatz').textContent = 'Alles ausgeglichen';
     $('ausgleichBtn').classList.add('hidden');
   } else if (s > 0) {
     el.classList.add('plus');
-    $('standSatz').innerHTML = `${esc(partnerName())} schuldet dir <span class="betrag">${euro(s)}</span>`;
+    $('standSatz').textContent = `${partnerName()} schuldet dir`;
     $('ausgleichBtn').classList.remove('hidden');
   } else {
     el.classList.add('minus');
-    $('standSatz').innerHTML = `Du schuldest ${esc(partnerName())} <span class="betrag">${euro(-s)}</span>`;
+    $('standSatz').textContent = `Du schuldest ${partnerName()}`;
     $('ausgleichBtn').classList.remove('hidden');
   }
 }
@@ -341,7 +325,7 @@ $('ausgleichBtn').onclick = async () => {
 function zeichneForm() {
   const seg = $('segZahler');
   const leute = [ich, partner].filter(Boolean);
-  seg.innerHTML = leute.map(p => `<button type="button" data-id="${p.id}" class="${p.id === form.zahler ? 'active' : ''}">${p.id === ich.id ? 'Ich' : esc(p.name)}</button>`).join('')
+  seg.innerHTML = leute.map(p => `<button type="button" data-id="${p.id}" class="${p.id === form.zahler ? 'active' : ''}">${p.id === ich.id ? 'Ich habe bezahlt' : esc(p.name) + ' hat bezahlt'}</button>`).join('')
     + (partner ? '' : '<button type="button" disabled title="Deine Freundin muss sich erst registrieren">(noch niemand)</button>');
   seg.querySelectorAll('button[data-id]').forEach(b => b.onclick = () => { form.zahler = b.dataset.id; zeichneForm(); });
   $('segTyp').querySelectorAll('button').forEach(b => {
@@ -405,13 +389,12 @@ $('eintragForm').onsubmit = async e => {
 
 /* ---------- Liste ---------- */
 const typText = { geteilt: 'geteilt 50/50', geliehen: 'ausgelegt', rueckzahlung: 'zurückgezahlt' };
-$('suche').addEventListener('input', zeichneListe);
+const typIcon = { geteilt: '½', geliehen: '→', rueckzahlung: '↩' };
 
 function zeichneListe() {
   if (!ich) return;
-  const q = $('suche').value.trim().toLowerCase();
-  const liste = eintraege.filter(e => !q || (e.beschreibung || '').toLowerCase().includes(q) || name(e.bezahlt_von).toLowerCase().includes(q) || String(e.betrag).includes(q));
-  if (!liste.length) { $('liste').innerHTML = `<div class="leer">${q ? 'Nichts gefunden.' : 'Noch keine Einträge.'}</div>`; return; }
+  const liste = eintraege;
+  if (!liste.length) { $('liste').innerHTML = `<div class="leer">Noch keine Einträge.</div>`; return; }
   let html = '', monat = '';
   for (const e of liste) {
     const d = new Date(e.datum + 'T12:00:00');
@@ -421,12 +404,12 @@ function zeichneListe() {
     const wer = e.bezahlt_von === ich.id ? 'Du' : esc(name(e.bezahlt_von));
     const titel = e.beschreibung ? esc(e.beschreibung) : (e.typ === 'rueckzahlung' ? 'Rückzahlung' : '—');
     html += `<div class="eintrag ${form.bearbeiteId === e.id ? 'bearbeitet' : ''}">
-      <div class="datum">${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })}</div>
-      <div class="text"><div class="titel">${titel}</div><div class="meta">${wer} ${e.bezahlt_von === ich.id ? 'hast' : 'hat'} ${euro(Number(e.betrag))} bezahlt · ${typText[e.typ]}</div></div>
-      <div class="wirkung ${w >= 0 ? 'plus' : 'minus'}">${w >= 0 ? '+' : '−'}${euro(Math.abs(w))}<small>${w >= 0 ? 'für dich' : 'für ' + esc(partnerName())}</small></div>
+      <div class="punkt">${typIcon[e.typ]}</div>
+      <div class="text"><div class="titel">${titel}</div><div class="meta">${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })} · ${wer} ${e.bezahlt_von === ich.id ? 'hast' : 'hat'} ${euro(Number(e.betrag))} bezahlt · ${typText[e.typ]}</div></div>
+      <div class="wirkung ${w >= 0 ? 'plus' : 'minus'}">${w >= 0 ? '+' : '−'}${euro(Math.abs(w))}</div>
       <div class="ops">
-        <button class="icon" title="Bearbeiten" data-edit="${e.id}">✏️</button>
-        <button class="icon" title="Löschen" data-del="${e.id}">🗑️</button>
+        <button class="icon" title="Bearbeiten" data-edit="${e.id}">✎</button>
+        <button class="icon" title="Löschen" data-del="${e.id}">✕</button>
       </div>
     </div>`;
   }
