@@ -288,8 +288,11 @@
 <script>
 const sb = supabase.createClient(
   'https://pyspytjmyfwwcxfhqoes.supabase.co',
-  'sb_publishable_bx3rkxtsZvk_HpSdk-2RkA_6b0ZiXHX'
+  'sb_publishable_bx3rkxtsZvk_HpSdk-2RkA_6b0ZiXHX',
+  { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'schuldenbuch-login', storage: window.localStorage } }
 );
+// Anmeldung beim Zurückkehren in die App auffrischen, damit man eingeloggt bleibt
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sb.auth.getSession(); });
 
 const $ = id => document.getElementById(id);
 const euro = n => n.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
