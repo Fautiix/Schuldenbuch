@@ -184,6 +184,13 @@
 
   .bon.wahl { display: grid; gap: 8px; max-width: 420px; margin-bottom: 10px; }
   .bon.wahl .btn { padding: 15px; font-size: 16px; }
+
+  .anfrage { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 10px 10px 62px; padding: 10px 14px; border-radius: 12px; font-size: 14px; background: var(--card2); color: var(--muted); }
+  .anfrage.fremd { background: #3a1d10; color: #fed7aa; border: 1px solid #7c2d12; }
+  .anfrage.fremd .btn:not(.ghost) { background: var(--minus); }
+  @media (max-width: 560px) { .anfrage { margin-left: 0; } }
+  .eintrag.loeschen { opacity: .55; }
+  .anfrage-banner { margin-top: 14px; padding: 12px 16px; border-radius: 14px; background: #3a1d10; border: 1px solid #7c2d12; color: #fed7aa; font-size: 14px; cursor: pointer; text-align: center; }
 </style>
 </head>
 <body>
@@ -224,6 +231,7 @@
 
   <!-- App -->
   <section id="appView" class="hidden">
+    <div class="anfrage-banner hidden" id="anfrageBanner"></div>
     <div class="stand" id="stand">
       <div class="label">Aktueller Stand</div>
       <div class="betrag" id="standBetrag">…</div>
@@ -433,7 +441,18 @@ const forderung = e => e.typ === 'geteilt' ? Math.round(e.betrag * 50) / 100 : N
 const wirkungFuerMich = e => (e.bezahlt_von === ich.id ? 1 : -1) * forderung(e);
 const stand = () => Math.round(eintraege.reduce((s, e) => s + wirkungFuerMich(e), 0) * 100) / 100;
 
+function zeichneAnfragen() {
+  const n = eintraege.filter(e => e.loeschen_angefragt_von && e.loeschen_angefragt_von !== ich.id).length;
+  const b = $('anfrageBanner');
+  b.classList.toggle('hidden', !n);
+  if (n) {
+    b.innerHTML = `🗑️ ${esc(partnerName())} möchte ${n === 1 ? 'einen Eintrag' : n + ' Einträge'} löschen – bitte unten bestätigen oder behalten.`;
+    b.onclick = () => { tabWechsel(false); document.querySelector('.anfrage.fremd')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+  }
+}
+
 function zeichneStand() {
+  zeichneAnfragen();
   const s = stand(), el = $('stand');
   el.classList.remove('plus', 'minus');
   $('standBetrag').textContent = euro(Math.abs(s));
@@ -562,20 +581,27 @@ function zeichneListe() {
     const klasse = e.typ === 'rueckzahlung' ? 'neutral' : (w >= 0 ? 'plus' : 'minus');
     const unter = e.typ === 'rueckzahlung' ? 'zurück' : (w >= 0 ? `${pn} schuldet dir` : 'du schuldest');
     const titel = e.beschreibung ? esc(e.beschreibung) : (e.typ === 'rueckzahlung' ? 'Geld zurückgegeben' : 'Ohne Beschreibung');
-    html += `<div class="eintrag ${form.bearbeiteId === e.id ? 'bearbeitet' : ''} ${bonE ? 'klickbar' : ''} ${auf ? 'offen' : ''}" ${bonE ? `data-auf="${e.id}"` : ''}>
+    html += `<div class="eintrag ${e.loeschen_angefragt_von ? 'loeschen' : ''} ${form.bearbeiteId === e.id ? 'bearbeitet' : ''} ${bonE ? 'klickbar' : ''} ${auf ? 'offen' : ''}" ${bonE ? `data-auf="${e.id}"` : ''}>
       <div class="punkt">${bonE ? '🧾' : e.typ === 'geliehen' ? (ichZ ? '→' : '←') : e.typ === 'rueckzahlung' ? (ichZ ? '↩' : '↪') : typIcon[e.typ]}</div>
       <div class="text"><div class="titel">${titel}</div><div class="meta">${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })} · ${satz}${bonE ? ' · <span class="mehr">Details <span class="pfeil">▶</span></span>' : ''}</div></div>
       <div class="wirkung ${klasse}">${euro(Math.abs(w))}<small>${unter}</small></div>
       <div class="ops">
         <button class="icon" title="Bearbeiten" data-edit="${e.id}">✎</button>
-        <button class="icon" title="Löschen" data-del="${e.id}">✕</button>
+        ${e.loeschen_angefragt_von ? '' : `<button class="icon" title="Löschen anfragen" data-del="${e.id}">✕</button>`}
       </div>
     </div>`;
+    if (e.loeschen_angefragt_von) {
+      html += e.loeschen_angefragt_von === ich.id
+        ? `<div class="anfrage">🗑️ Du möchtest das löschen – wartet auf ${pn}. <button class="btn small ghost" data-nein="${e.id}">Doch behalten</button></div>`
+        : `<div class="anfrage fremd">🗑️ ${pn} möchte das löschen. <span><button class="btn small" data-ja="${e.id}">Löschen</button> <button class="btn small ghost" data-nein="${e.id}">Behalten</button></span></div>`;
+    }
     if (auf) html += detailsHtml(e);
   }
   $('liste').innerHTML = html;
   $('liste').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => bearbeiten(b.dataset.edit));
   $('liste').querySelectorAll('[data-del]').forEach(b => b.onclick = () => loeschen(b.dataset.del));
+  $('liste').querySelectorAll('[data-ja]').forEach(b => b.onclick = () => loeschenBestaetigen(b.dataset.ja));
+  $('liste').querySelectorAll('[data-nein]').forEach(b => b.onclick = () => loeschenAbbrechen(b.dataset.nein));
   $('liste').querySelectorAll('.ops button').forEach(b => b.addEventListener('click', ev => ev.stopPropagation()));
   $('liste').querySelectorAll('[data-auf]').forEach(z => z.onclick = () => aufklappen(z.dataset.auf));
   $('liste').querySelectorAll('[data-foto]').forEach(b => b.onclick = () => fotoZeigen(b.dataset.foto));
@@ -669,11 +695,29 @@ function bearbeiten(id) {
   $('fBetrag').focus();
 }
 
+// Löschen geht nur zu zweit: einer fragt an, der andere bestätigt
 async function loeschen(id) {
   const e = eintraege.find(x => x.id === id); if (!e) return;
-  if (!confirm(`Eintrag „${e.beschreibung || typText[e.typ]}“ über ${euro(Number(e.betrag))} wirklich löschen?`)) return;
-  const { error } = await sb.from('eintraege').delete().eq('id', id);
+  if (!confirm(`„${e.beschreibung || typText[e.typ]}“ löschen?\n\n${partnerName()} muss das Löschen noch bestätigen.`)) return;
+  const { error } = await sb.from('eintraege').update({ loeschen_angefragt_von: ich.id }).eq('id', id);
   if (error) { toast(uebersetze(error.message)); return; }
+  toast(`Anfrage geschickt – ${partnerName()} muss bestätigen`);
+  laden();
+}
+
+async function loeschenAbbrechen(id) {
+  const { error } = await sb.from('eintraege').update({ loeschen_angefragt_von: null }).eq('id', id);
+  if (error) { toast(uebersetze(error.message)); return; }
+  toast('Eintrag bleibt');
+  laden();
+}
+
+async function loeschenBestaetigen(id) {
+  const e = eintraege.find(x => x.id === id); if (!e) return;
+  if (!confirm(`„${e.beschreibung || typText[e.typ]}“ endgültig löschen?`)) return;
+  const { data: weg, error } = await sb.from('eintraege').delete().eq('id', id).select('id');
+  if (error) { toast(uebersetze(error.message)); return; }
+  if (!weg || !weg.length) { toast('Löschen nicht möglich'); laden(); return; }
   if (e.foto_pfad) sb.storage.from('bons').remove([e.foto_pfad]);
   offen.delete(id); delete posCache[id];
   if (form.bearbeiteId === id) formLeeren();
