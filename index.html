@@ -190,6 +190,12 @@
   .anfrage.fremd .btn:not(.ghost) { background: var(--minus); }
   @media (max-width: 560px) { .anfrage { margin-left: 0; } }
   .eintrag.loeschen { opacity: .55; }
+  .anfrage b { color: inherit; font-weight: 600; }
+  .anfrage .atext { flex: 1 1 240px; line-height: 1.45; }
+  .anfrage .aknoepfe { display: flex; gap: 6px; flex: none; }
+  .anfrage.aendern { background: #1e2140; color: #c7d2fe; border-color: #3b3f8a; }
+  .anfrage.aendern .btn:not(.ghost) { background: var(--accent); }
+  .eintrag .meta .von { opacity: .75; }
   .anfrage-banner { margin-top: 14px; padding: 12px 16px; border-radius: 14px; background: #3a1d10; border: 1px solid #7c2d12; color: #fed7aa; font-size: 14px; cursor: pointer; text-align: center; }
 </style>
 </head>
@@ -442,11 +448,16 @@ const wirkungFuerMich = e => (e.bezahlt_von === ich.id ? 1 : -1) * forderung(e);
 const stand = () => Math.round(eintraege.reduce((s, e) => s + wirkungFuerMich(e), 0) * 100) / 100;
 
 function zeichneAnfragen() {
-  const n = eintraege.filter(e => e.loeschen_angefragt_von && e.loeschen_angefragt_von !== ich.id).length;
+  const nL = eintraege.filter(e => e.loeschen_angefragt_von && e.loeschen_angefragt_von !== ich.id).length;
+  const nA = eintraege.filter(e => e.aenderung && e.aenderung_von !== ich.id).length;
+  const n = nL + nA;
   const b = $('anfrageBanner');
   b.classList.toggle('hidden', !n);
   if (n) {
-    b.innerHTML = `🗑️ ${esc(partnerName())} möchte ${n === 1 ? 'einen Eintrag' : n + ' Einträge'} löschen – bitte unten bestätigen oder behalten.`;
+    const teile = [];
+    if (nA) teile.push(`${nA === 1 ? 'einen Eintrag' : nA + ' Einträge'} ändern`);
+    if (nL) teile.push(`${nL === 1 ? 'einen Eintrag' : nL + ' Einträge'} löschen`);
+    b.innerHTML = `🔔 ${esc(partnerName())} möchte ${teile.join(' und ')} – bitte unten bestätigen oder ablehnen.`;
     b.onclick = () => { tabWechsel(false); document.querySelector('.anfrage.fremd')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
   }
 }
@@ -545,11 +556,11 @@ $('eintragForm').onsubmit = async e => {
   const satz = { betrag, bezahlt_von: form.zahler, typ: form.typ, beschreibung: $('fText').value.trim(), datum: $('fDatum').value || heute() };
   $('speichernBtn').disabled = true;
   const res = form.bearbeiteId
-    ? await sb.from('eintraege').update({ ...satz, updated_at: new Date().toISOString() }).eq('id', form.bearbeiteId)
+    ? await sb.rpc('aenderung_anfragen', { p_id: form.bearbeiteId, p_neu: satz })
     : await sb.from('eintraege').insert(satz);
   $('speichernBtn').disabled = false;
   if (res.error) { $('formErr').textContent = uebersetze(res.error.message); return; }
-  toast(form.bearbeiteId ? 'Gespeichert ✔' : 'Eingetragen ✔');
+  toast(form.bearbeiteId ? `Änderung angefragt – ${partnerName()} muss bestätigen` : 'Eingetragen ✔');
   formLeeren();
   laden();
   $('fBetrag').focus();
@@ -583,23 +594,31 @@ function zeichneListe() {
     const titel = e.beschreibung ? esc(e.beschreibung) : (e.typ === 'rueckzahlung' ? 'Geld zurückgegeben' : 'Ohne Beschreibung');
     html += `<div class="eintrag ${e.loeschen_angefragt_von ? 'loeschen' : ''} ${form.bearbeiteId === e.id ? 'bearbeitet' : ''} ${bonE ? 'klickbar' : ''} ${auf ? 'offen' : ''}" ${bonE ? `data-auf="${e.id}"` : ''}>
       <div class="punkt">${bonE ? '🧾' : e.typ === 'geliehen' ? (ichZ ? '→' : '←') : e.typ === 'rueckzahlung' ? (ichZ ? '↩' : '↪') : typIcon[e.typ]}</div>
-      <div class="text"><div class="titel">${titel}</div><div class="meta">${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })} · ${satz}${bonE ? ' · <span class="mehr">Details <span class="pfeil">▶</span></span>' : ''}</div></div>
+      <div class="text"><div class="titel">${titel}</div><div class="meta">${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })} · ${satz}${e.erstellt_von ? `<span class="von"> · eingetragen von ${vonWem(e.erstellt_von)}${e.geaendert_von ? ', geändert von ' + vonWem(e.geaendert_von) : ''}</span>` : ''}${bonE ? ' · <span class="mehr">Details <span class="pfeil">▶</span></span>' : ''}</div></div>
       <div class="wirkung ${klasse}">${euro(Math.abs(w))}<small>${unter}</small></div>
       <div class="ops">
-        <button class="icon" title="Bearbeiten" data-edit="${e.id}">✎</button>
+        ${e.aenderung ? '' : `<button class="icon" title="Ändern" data-edit="${e.id}">✎</button>`}
         ${e.loeschen_angefragt_von ? '' : `<button class="icon" title="Löschen anfragen" data-del="${e.id}">✕</button>`}
       </div>
     </div>`;
+    if (e.aenderung) {
+      const was = aenderungText(e);
+      html += e.aenderung_von === ich.id
+        ? `<div class="anfrage"><span class="atext">✎ Du möchtest ändern: ${was} – wartet auf ${pn}.</span> <button class="btn small ghost" data-verwerfen="${e.id}">Doch nicht</button></div>`
+        : `<div class="anfrage fremd aendern"><span class="atext">✎ ${pn} möchte ändern: ${was}</span> <span class="aknoepfe"><button class="btn small" data-uebernehmen="${e.id}">Übernehmen</button> <button class="btn small ghost" data-verwerfen="${e.id}">Ablehnen</button></span></div>`;
+    }
     if (e.loeschen_angefragt_von) {
       html += e.loeschen_angefragt_von === ich.id
-        ? `<div class="anfrage">🗑️ Du möchtest das löschen – wartet auf ${pn}. <button class="btn small ghost" data-nein="${e.id}">Doch behalten</button></div>`
-        : `<div class="anfrage fremd">🗑️ ${pn} möchte das löschen. <span><button class="btn small" data-ja="${e.id}">Löschen</button> <button class="btn small ghost" data-nein="${e.id}">Behalten</button></span></div>`;
+        ? `<div class="anfrage"><span class="atext">🗑️ Du möchtest das löschen – wartet auf ${pn}.</span> <button class="btn small ghost" data-nein="${e.id}">Doch behalten</button></div>`
+        : `<div class="anfrage fremd"><span class="atext">🗑️ ${pn} möchte das löschen.</span> <span class="aknoepfe"><button class="btn small" data-ja="${e.id}">Löschen</button> <button class="btn small ghost" data-nein="${e.id}">Behalten</button></span></div>`;
     }
     if (auf) html += detailsHtml(e);
   }
   $('liste').innerHTML = html;
   $('liste').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => bearbeiten(b.dataset.edit));
   $('liste').querySelectorAll('[data-del]').forEach(b => b.onclick = () => loeschen(b.dataset.del));
+  $('liste').querySelectorAll('[data-uebernehmen]').forEach(b => b.onclick = () => aenderungBestaetigen(b.dataset.uebernehmen));
+  $('liste').querySelectorAll('[data-verwerfen]').forEach(b => b.onclick = () => aenderungVerwerfen(b.dataset.verwerfen));
   $('liste').querySelectorAll('[data-ja]').forEach(b => b.onclick = () => loeschenBestaetigen(b.dataset.ja));
   $('liste').querySelectorAll('[data-nein]').forEach(b => b.onclick = () => loeschenAbbrechen(b.dataset.nein));
   $('liste').querySelectorAll('.ops button').forEach(b => b.addEventListener('click', ev => ev.stopPropagation()));
@@ -689,7 +708,7 @@ function bearbeiten(id) {
   $('fBetrag').value = Number(e.betrag).toLocaleString('de-DE', { minimumFractionDigits: 2 });
   $('fDatum').value = e.datum; $('fText').value = e.beschreibung || '';
   $('formTitel').textContent = 'Eintrag bearbeiten';
-  $('speichernBtn').textContent = 'Speichern';
+  $('speichernBtn').textContent = 'Änderung anfragen';
   $('abbrechenBtn').classList.remove('hidden');
   zeichneForm(); zeichneListe();
   $('fBetrag').focus();
@@ -703,6 +722,35 @@ async function loeschen(id) {
   if (error) { toast(uebersetze(error.message)); return; }
   toast(`Anfrage geschickt – ${partnerName()} muss bestätigen`);
   laden();
+}
+
+const vonWem = id => id === ich.id ? 'dir' : esc(name(id));
+
+function artText(zahler, typ) {
+  const pn = esc(partnerName()), ichZ = zahler === ich.id;
+  if (typ === 'rueckzahlung') return ichZ ? `Ich habe ${pn} Geld zurückgegeben` : `${pn} hat mir Geld zurückgegeben`;
+  if (typ === 'geteilt') return ichZ ? 'Ich habe für beide bezahlt' : `${pn} hat für beide bezahlt`;
+  return ichZ ? `Ich habe für ${pn} bezahlt` : `${pn} hat für mich bezahlt`;
+}
+function aenderungText(e) {
+  const a = e.aenderung || {}, t = [];
+  if (a.betrag != null && Number(a.betrag) !== Number(e.betrag)) t.push(`Betrag <b>${euro(Number(e.betrag))} → ${euro(Number(a.betrag))}</b>`);
+  if (a.beschreibung != null && a.beschreibung !== (e.beschreibung || '')) t.push(`Text <b>„${esc(e.beschreibung || '–')}“ → „${esc(a.beschreibung || '–')}“</b>`);
+  if (a.datum && a.datum !== e.datum) t.push(`Datum <b>${new Date(e.datum + 'T12:00:00').toLocaleDateString('de-DE')} → ${new Date(a.datum + 'T12:00:00').toLocaleDateString('de-DE')}</b>`);
+  const z = a.bezahlt_von || e.bezahlt_von, ty = a.typ || e.typ;
+  if (z !== e.bezahlt_von || ty !== e.typ) t.push(`<b>${artText(e.bezahlt_von, e.typ)} → ${artText(z, ty)}</b>`);
+  return t.length ? t.join(', ') : 'nichts Sichtbares';
+}
+
+async function aenderungBestaetigen(id) {
+  const { error } = await sb.rpc('aenderung_bestaetigen', { p_id: id });
+  if (error) { toast(uebersetze(error.message)); return; }
+  toast('Änderung übernommen ✔'); laden();
+}
+async function aenderungVerwerfen(id) {
+  const { error } = await sb.rpc('aenderung_verwerfen', { p_id: id });
+  if (error) { toast(uebersetze(error.message)); return; }
+  toast('Eintrag bleibt wie er war'); laden();
 }
 
 async function loeschenAbbrechen(id) {
