@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Schuldenbuch</title>
 <meta name="theme-color" content="#0e0f13">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -176,6 +176,11 @@
   .eintrag .wirkung small { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
   .eintrag .wirkung.neutral { color: var(--muted); }
   .eintrag .mehr { color: var(--accent); }
+
+  /* Kein Zoomen: kein Doppeltipp-Zoom, und Eingabefelder mit 16px, damit das iPhone beim Antippen nicht reinzoomt */
+  html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; }
+  button, a, input, select { touch-action: manipulation; }
+  @media (max-width: 900px), (hover: none) { input, select, textarea, .pos input { font-size: 16px !important; } }
 </style>
 </head>
 <body>
@@ -859,6 +864,11 @@ $('bonEintragen').onclick = async () => {
 };
 
 /* ---------- Los ---------- */
+// iPhone/Safari: Zoomen mit zwei Fingern verhindern
+['gesturestart', 'gesturechange', 'gestureend'].forEach(ev => document.addEventListener(ev, e => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+let letzterTipp = 0;
+document.addEventListener('touchend', e => { const t = Date.now(); if (t - letzterTipp < 300 && !e.target.closest('input, textarea, select')) e.preventDefault(); letzterTipp = t; }, { passive: false });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') setTimeout(start, 0); });
 start();
