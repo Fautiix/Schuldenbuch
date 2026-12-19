@@ -164,6 +164,18 @@
   .balken-zeile .oben b { font-variant-numeric: tabular-nums; }
   .balken-zeile .bahn { height: 10px; background: var(--card2); border-radius: 5px; overflow: hidden; }
   .balken-zeile .bahn div { height: 100%; border-radius: 5px; }
+
+  .arten { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .arten button { display: flex; align-items: center; gap: 10px; text-align: left; padding: 12px 14px; border: 1px solid var(--line); background: var(--card2); border-radius: 12px; cursor: pointer; color: var(--muted); font-size: 14px; line-height: 1.3; }
+  .arten button:hover { color: var(--ink); }
+  .arten button.active { border-color: var(--accent); color: var(--ink); background: #23253a; font-weight: 600; }
+  .arten .ai { font-size: 16px; width: 22px; text-align: center; flex: none; }
+  @media (max-width: 480px) { .arten { grid-template-columns: 1fr; } }
+  .hinweis { color: #c7d2fe !important; font-size: 14px !important; }
+  .eintrag .wirkung { text-align: right; }
+  .eintrag .wirkung small { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
+  .eintrag .wirkung.neutral { color: var(--muted); }
+  .eintrag .mehr { color: var(--accent); }
 </style>
 </head>
 <body>
@@ -208,20 +220,16 @@
       <div class="label">Aktueller Stand</div>
       <div class="betrag" id="standBetrag">…</div>
       <div class="satz" id="standSatz"></div>
-      <button class="btn small" id="ausgleichBtn">Ausgleichen</button>
+      <button class="btn small" id="ausgleichBtn">Alles zurückgezahlt ✓</button>
     </div>
 
     <div class="card form">
       <div class="form-kopf"><div class="form-titel" id="formTitel">Neuer Eintrag</div><button type="button" class="btn small bon-btn" id="bonBtn">📷 Kassenbon</button></div>
       <form id="eintragForm">
-        <div class="field"><div class="seg" id="segZahler"></div></div>
-        <div class="field"><div class="seg" id="segTyp">
-          <button type="button" data-typ="geliehen">Vorgestreckt</button>
-          <button type="button" data-typ="rueckzahlung">Zurückgezahlt</button>
-        </div></div>
+        <div class="field"><label>Was ist passiert?</label><div class="arten" id="arten"></div></div>
         <div class="row field">
           <input id="fBetrag" inputmode="decimal" placeholder="Betrag €" required>
-          <input id="fText" maxlength="120" placeholder="Wofür?">
+          <input id="fText" maxlength="120" placeholder="Wofür? (z. B. Tanken)">
           <input id="fDatum" class="datum-feld" type="date" required>
         </div>
         <div class="hinweis" id="hinweis"></div>
@@ -254,7 +262,7 @@
         <input id="bonLaden" placeholder="Laden (z. B. Rewe)" maxlength="60">
         <input id="bonDatum" type="date">
       </div>
-      <div class="alle">Alle auf: <button data-alle="ich">Ich</button><button data-alle="partner" id="alleP">Partner</button><button data-alle="beide">Beide</button></div>
+      <div class="alle">Alles auf einmal: <button data-alle="ich">Ich</button><button data-alle="partner" id="alleP">Partner</button><button data-alle="beide">Beide</button></div>
       <div id="bonPos"></div>
       <button type="button" class="btn ghost small" id="bonPlus" style="margin-top:10px">+ Produkt hinzufügen</button>
       <div class="bon-summen" id="bonSummen"></div>
@@ -436,30 +444,36 @@ $('ausgleichBtn').onclick = async () => {
 };
 
 /* ---------- Formular ---------- */
+function arten() {
+  const pn = esc(partnerName());
+  return [
+    { zahler: ich.id, typ: 'geliehen', text: `Ich habe für ${pn} bezahlt`, icon: '→' },
+    { zahler: partner?.id, typ: 'geliehen', text: `${pn} hat für mich bezahlt`, icon: '←' },
+    { zahler: ich.id, typ: 'rueckzahlung', text: `Ich habe ${pn} Geld zurückgegeben`, icon: '↩' },
+    { zahler: partner?.id, typ: 'rueckzahlung', text: `${pn} hat mir Geld zurückgegeben`, icon: '↪' },
+  ];
+}
+
 function zeichneForm() {
-  const seg = $('segZahler');
-  const leute = [ich, partner].filter(Boolean);
-  seg.innerHTML = leute.map(p => `<button type="button" data-id="${p.id}" class="${p.id === form.zahler ? 'active' : ''}">${p.id === ich.id ? 'Ich habe bezahlt' : esc(p.name) + ' hat bezahlt'}</button>`).join('')
-    + (partner ? '' : '<button type="button" disabled title="Deine Freundin muss sich erst registrieren">(noch niemand)</button>');
-  seg.querySelectorAll('button[data-id]').forEach(b => b.onclick = () => { form.zahler = b.dataset.id; zeichneForm(); });
-  $('segTyp').querySelectorAll('button').forEach(b => {
-    b.classList.toggle('active', b.dataset.typ === form.typ);
-    b.onclick = () => { form.typ = b.dataset.typ; zeichneForm(); };
-  });
+  if (!partner) {
+    $('arten').innerHTML = '<div class="hinweis">Deine Freundin muss sich erst registrieren, dann kannst du Einträge anlegen.</div>';
+    $('hinweis').textContent = ''; return;
+  }
+  $('arten').innerHTML = arten().map((a, i) => `<button type="button" data-i="${i}" class="${a.zahler === form.zahler && a.typ === form.typ ? 'active' : ''}"><span class="ai">${a.icon}</span>${a.text}</button>`).join('');
+  $('arten').querySelectorAll('button').forEach(b => b.onclick = () => { const a = arten()[+b.dataset.i]; form.zahler = a.zahler; form.typ = a.typ; zeichneForm(); });
   if (!$('fDatum').value) $('fDatum').value = heute();
   zeichneHinweis();
 }
 
 function zeichneHinweis() {
-  const zahlerIchBin = form.zahler === ich.id;
-  const zahler = zahlerIchBin ? 'Du' : name(form.zahler);
-  const anderer = zahlerIchBin ? partnerName() : 'du';
+  if (!partner) return;
   const betrag = parseBetrag($('fBetrag').value);
-  const b = betrag ? euro(form.typ === 'geteilt' ? Math.round(betrag * 50) / 100 : betrag) : (form.typ === 'geteilt' ? 'die Hälfte' : 'den Betrag');
+  const b = betrag ? euro(form.typ === 'geteilt' ? r2(betrag / 2) : betrag) : 'der Betrag';
+  const pn = partnerName(), ichZahle = form.zahler === ich.id;
   let t;
-  if (form.typ === 'geteilt') t = `${zahler} ${zahlerIchBin ? 'hast' : 'hat'} für euch beide bezahlt → ${anderer} ${zahlerIchBin ? 'schuldet' : 'schuldest'} ${zahlerIchBin ? 'dir' : name(form.zahler)} ${b}.`;
-  else if (form.typ === 'geliehen') t = `${zahler} ${zahlerIchBin ? 'hast' : 'hat'} ${zahlerIchBin ? partnerName() : 'dir'} Geld vorgestreckt → ${anderer} ${zahlerIchBin ? 'schuldet' : 'schuldest'} den vollen Betrag.`;
-  else t = `${zahler} ${zahlerIchBin ? 'zahlst' : 'zahlt'} Geld an ${zahlerIchBin ? partnerName() : 'dich'} zurück → die Schulden werden um ${betrag ? euro(betrag) : 'den Betrag'} kleiner.`;
+  if (form.typ === 'rueckzahlung') t = ichZahle ? `Danach schuldest du ${pn} ${b} weniger.` : `Danach schuldet ${pn} dir ${b} weniger.`;
+  else t = ichZahle ? `Danach schuldet ${pn} dir ${b} mehr.` : `Danach schuldest du ${pn} ${b} mehr.`;
+  if (!betrag) t = t.replace(`${b} `, 'den Betrag ').replace('der Betrag', 'den Betrag');
   $('hinweis').textContent = t;
 }
 $('fBetrag').addEventListener('input', zeichneHinweis);
@@ -519,13 +533,19 @@ function zeichneListe() {
     const m = d.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
     if (m !== monat) { monat = m; html += `<div class="monat">${m}</div>`; }
     const w = wirkungFuerMich(e);
-    const wer = e.bezahlt_von === ich.id ? 'Du' : esc(name(e.bezahlt_von));
-    const titel = e.beschreibung ? esc(e.beschreibung) : (e.typ === 'rueckzahlung' ? 'Rückzahlung' : '—');
     const bonE = istBon(e), auf = bonE && offen.has(e.id);
+    const pn = esc(partnerName()), ichZ = e.bezahlt_von === ich.id;
+    const satz = bonE ? (ichZ ? `Du hast an der Kasse ${euro(Number(e.gesamt))} bezahlt` : `${pn} hat an der Kasse ${euro(Number(e.gesamt))} bezahlt`)
+      : e.typ === 'rueckzahlung' ? (ichZ ? `Du hast ${pn} Geld zurückgegeben` : `${pn} hat dir Geld zurückgegeben`)
+      : e.typ === 'geteilt' ? (ichZ ? `Du hast ${euro(Number(e.betrag))} für euch beide bezahlt` : `${pn} hat ${euro(Number(e.betrag))} für euch beide bezahlt`)
+      : (ichZ ? `Du hast für ${pn} bezahlt` : `${pn} hat für dich bezahlt`);
+    const klasse = e.typ === 'rueckzahlung' ? 'neutral' : (w >= 0 ? 'plus' : 'minus');
+    const unter = e.typ === 'rueckzahlung' ? 'zurück' : (w >= 0 ? `${pn} schuldet dir` : 'du schuldest');
+    const titel = e.beschreibung ? esc(e.beschreibung) : (e.typ === 'rueckzahlung' ? 'Geld zurückgegeben' : 'Ohne Beschreibung');
     html += `<div class="eintrag ${form.bearbeiteId === e.id ? 'bearbeitet' : ''} ${bonE ? 'klickbar' : ''} ${auf ? 'offen' : ''}" ${bonE ? `data-auf="${e.id}"` : ''}>
-      <div class="punkt">${bonE ? '🧾' : typIcon[e.typ]}</div>
-      <div class="text"><div class="titel">${titel}</div><div class="meta">${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })} · ${wer} ${e.bezahlt_von === ich.id ? 'hast' : 'hat'} ${euro(Number(bonE ? e.gesamt : e.betrag))} bezahlt · ${bonE ? 'Kassenbon' : typText[e.typ]}${bonE ? ' <span class="pfeil">▶</span>' : ''}</div></div>
-      <div class="wirkung ${w >= 0 ? 'plus' : 'minus'}">${w >= 0 ? '+' : '−'}${euro(Math.abs(w))}</div>
+      <div class="punkt">${bonE ? '🧾' : e.typ === 'geliehen' ? (ichZ ? '→' : '←') : e.typ === 'rueckzahlung' ? (ichZ ? '↩' : '↪') : typIcon[e.typ]}</div>
+      <div class="text"><div class="titel">${titel}</div><div class="meta">${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })} · ${satz}${bonE ? ' · <span class="mehr">Details <span class="pfeil">▶</span></span>' : ''}</div></div>
+      <div class="wirkung ${klasse}">${euro(Math.abs(w))}<small>${unter}</small></div>
       <div class="ops">
         <button class="icon" title="Bearbeiten" data-edit="${e.id}">✎</button>
         <button class="icon" title="Löschen" data-del="${e.id}">✕</button>
