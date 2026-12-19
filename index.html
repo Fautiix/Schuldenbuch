@@ -181,6 +181,9 @@
   html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; }
   button, a, input, select { touch-action: manipulation; }
   @media (max-width: 900px), (hover: none) { input, select, textarea, .pos input { font-size: 16px !important; } }
+
+  .bon.wahl { display: grid; gap: 8px; max-width: 420px; margin-bottom: 10px; }
+  .bon.wahl .btn { padding: 15px; font-size: 16px; }
 </style>
 </head>
 <body>
@@ -255,6 +258,15 @@
 </main>
 
 <input type="file" id="bonDatei" accept="image/*" class="hidden">
+<input type="file" id="bonKamera" accept="image/*" capture="environment" class="hidden">
+
+<div class="overlay hidden" id="bonWahl" style="align-items:flex-end">
+  <div class="bon wahl">
+    <button class="btn" id="wahlKamera">📷 Foto aufnehmen</button>
+    <button class="btn ghost" id="wahlGalerie">🖼️ Bild aus Galerie wählen</button>
+    <button class="btn ghost" id="wahlAbbr">Abbrechen</button>
+  </div>
+</div>
 
 <div class="overlay hidden" id="bonView">
   <div class="bon">
@@ -690,17 +702,28 @@ function ladeTesseract() {
   return tesseractLaden;
 }
 
+const istHandy = () => matchMedia('(hover: none) and (pointer: coarse)').matches;
+function bildWaehlen() {
+  if (!istHandy()) { $('bonDatei').value = ''; $('bonDatei').click(); return; } // am PC direkt Datei auswählen
+  $('bonWahl').classList.remove('hidden');
+}
+$('wahlKamera').onclick = () => { $('bonWahl').classList.add('hidden'); $('bonKamera').value = ''; $('bonKamera').click(); };
+$('wahlGalerie').onclick = () => { $('bonWahl').classList.add('hidden'); $('bonDatei').value = ''; $('bonDatei').click(); };
+$('wahlAbbr').onclick = () => $('bonWahl').classList.add('hidden');
+$('bonWahl').onclick = e => { if (e.target.id === 'bonWahl') $('bonWahl').classList.add('hidden'); };
 $('bonBtn').onclick = () => {
   if (!partner) { toast('Deine Freundin muss sich erst registrieren.'); return; }
-  $('bonDatei').value = ''; $('bonDatei').click();
+  bildWaehlen();
 };
-$('bonNeu').onclick = () => { $('bonDatei').value = ''; $('bonDatei').click(); };
+$('bonNeu').onclick = bildWaehlen;
+$('bonKamera').onchange = () => bildVerarbeiten($('bonKamera').files[0]);
 $('bonZu').onclick = () => { if (bon.pos.length && !confirm('Kassenbon verwerfen?')) return; bonSchliessen(); };
 function bonSchliessen() { $('bonView').classList.add('hidden'); document.body.style.overflow = ''; bon.pos = []; }
 $('bonFoto').onclick = () => $('bonFoto').classList.toggle('gross');
 
-$('bonDatei').onchange = async () => {
-  const datei = $('bonDatei').files[0]; if (!datei) return;
+$('bonDatei').onchange = () => bildVerarbeiten($('bonDatei').files[0]);
+async function bildVerarbeiten(datei) {
+  if (!datei) return;
   $('bonView').classList.remove('hidden'); document.body.style.overflow = 'hidden';
   $('bonInhalt').classList.add('hidden'); $('bonLade').classList.remove('hidden');
   $('bonBalken').style.width = '0%'; $('bonLadeText').textContent = 'Texterkennung wird geladen…';
@@ -727,7 +750,7 @@ $('bonDatei').onchange = async () => {
   }
   $('bonLade').classList.add('hidden'); $('bonInhalt').classList.remove('hidden');
   zeichneBon();
-};
+}
 
 // Foto verkleinern, in Graustufen umwandeln und Kontrast erhöhen → bessere Erkennung
 function bildVorbereiten(datei) {
