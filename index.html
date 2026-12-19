@@ -135,8 +135,8 @@
       <form id="eintragForm">
         <div class="field"><div class="seg" id="segZahler"></div></div>
         <div class="field"><div class="seg" id="segTyp">
-          <button type="button" data-typ="geteilt">Geteilt</button>
-          <button type="button" data-typ="geliehen">Ausgelegt</button>
+          <button type="button" data-typ="geteilt">Bezahlt</button>
+          <button type="button" data-typ="geliehen">Vorgestreckt</button>
           <button type="button" data-typ="rueckzahlung">Zurückgezahlt</button>
         </div></div>
         <div class="row field">
@@ -344,7 +344,7 @@ function zeichneHinweis() {
   const b = betrag ? euro(form.typ === 'geteilt' ? Math.round(betrag * 50) / 100 : betrag) : (form.typ === 'geteilt' ? 'die Hälfte' : 'den Betrag');
   let t;
   if (form.typ === 'geteilt') t = `${zahler} ${zahlerIchBin ? 'hast' : 'hat'} für euch beide bezahlt → ${anderer} ${zahlerIchBin ? 'schuldet' : 'schuldest'} ${zahlerIchBin ? 'dir' : name(form.zahler)} ${b}.`;
-  else if (form.typ === 'geliehen') t = `${zahler} ${zahlerIchBin ? 'hast' : 'hat'} etwas nur für ${zahlerIchBin ? partnerName() : 'dich'} bezahlt oder Geld geliehen → ${anderer} ${zahlerIchBin ? 'schuldet' : 'schuldest'} den vollen Betrag.`;
+  else if (form.typ === 'geliehen') t = `${zahler} ${zahlerIchBin ? 'hast' : 'hat'} ${zahlerIchBin ? partnerName() : 'dir'} Geld vorgestreckt → ${anderer} ${zahlerIchBin ? 'schuldet' : 'schuldest'} den vollen Betrag.`;
   else t = `${zahler} ${zahlerIchBin ? 'zahlst' : 'zahlt'} Geld an ${zahlerIchBin ? partnerName() : 'dich'} zurück → die Schulden werden um ${betrag ? euro(betrag) : 'den Betrag'} kleiner.`;
   $('hinweis').textContent = t;
 }
@@ -388,7 +388,7 @@ $('eintragForm').onsubmit = async e => {
 };
 
 /* ---------- Liste ---------- */
-const typText = { geteilt: 'geteilt 50/50', geliehen: 'ausgelegt', rueckzahlung: 'zurückgezahlt' };
+const typText = { geteilt: '50/50', geliehen: 'vorgestreckt', rueckzahlung: 'zurückgezahlt' };
 const typIcon = { geteilt: '½', geliehen: '→', rueckzahlung: '↩' };
 
 function zeichneListe() {
