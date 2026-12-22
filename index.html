@@ -197,6 +197,43 @@
   .anfrage.aendern .btn:not(.ghost) { background: var(--accent); }
   .eintrag .meta .von { opacity: .75; }
   .anfrage-banner { margin-top: 14px; padding: 12px 16px; border-radius: 14px; background: #3a1d10; border: 1px solid #7c2d12; color: #fed7aa; font-size: 14px; cursor: pointer; text-align: center; }
+
+  /* Schulden */
+  .listen-tabs button { white-space: nowrap; }
+  .schuld-hinweis { margin-top: 12px; font-size: 14px; color: var(--muted); cursor: pointer; }
+  .schuld-hinweis b { color: var(--ink); }
+  .schuld-hinweis:hover { color: var(--ink); }
+  .schulden-kopf { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 14px; }
+  .schulden-info { font-size: 13px; color: var(--muted); }
+  .schulden-kopf .btn { flex: none; }
+  .schuld-form { background: var(--card2); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+  .schuld-form .arten button { background: var(--card); }
+  .schuld { border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+  .schuld.erledigt { opacity: .6; }
+  .schuld.loeschen { opacity: .7; }
+  .s-kopf { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; }
+  .s-text { min-width: 0; }
+  .s-text .titel { font-weight: 600; font-size: 16px; }
+  .s-text .meta { font-size: 13px; color: var(--muted); margin-top: 3px; }
+  .s-rest { text-align: right; font-weight: 700; font-size: 22px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .s-rest small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
+  .s-rest.plus { color: var(--plus); } .s-rest.minus { color: var(--minus); } .s-rest.neutral { color: var(--muted); }
+  .schuld .bahn { height: 8px; background: var(--card2); border-radius: 4px; overflow: hidden; margin: 14px 0 6px; }
+  .schuld .bahn div { height: 100%; background: var(--accent); border-radius: 4px; }
+  .s-fort { font-size: 13px; color: var(--muted); }
+  .s-aktion { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  .s-aktion .rate { width: 130px; flex: none; padding: 8px 12px; }
+  .zahlungen { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 8px; }
+  .zahlung { display: flex; align-items: center; gap: 12px; font-size: 13px; padding: 6px 0; color: var(--muted); }
+  .zahlung .zt { flex: 1; min-width: 0; }
+  .zahlung b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .zahlung.loeschen { opacity: .55; }
+  .zahlung .von { opacity: .75; }
+  .s-fuss { text-align: right; margin-top: 10px; }
+  .s-fuss:empty { display: none; }
+  .anfrage.klein { margin: 4px 0 8px; font-size: 13px; }
+  .schuld .anfrage { margin: 12px 0 0; }
+  @media (max-width: 560px) { .schulden-kopf { flex-direction: column; align-items: stretch; } .s-rest { font-size: 18px; } }
 </style>
 </head>
 <body>
@@ -242,6 +279,7 @@
       <div class="label">Aktueller Stand</div>
       <div class="betrag" id="standBetrag">…</div>
       <div class="satz" id="standSatz"></div>
+      <div class="schuld-hinweis hidden" id="schuldHinweis"></div>
       <button class="btn small" id="ausgleichBtn">Alles zurückgezahlt ✓</button>
     </div>
 
@@ -264,9 +302,29 @@
     </div>
 
     <div class="card">
-      <div class="tabs listen-tabs"><button id="tabListe" class="active">Einträge</button><button id="tabUeber">Übersicht</button></div>
+      <div class="tabs listen-tabs"><button id="tabListe" class="active">Einträge</button><button id="tabSchulden">Schulden</button><button id="tabUeber">Übersicht</button></div>
       <div id="liste"></div>
       <div id="uebersicht" class="hidden"></div>
+      <div id="schuldenView" class="hidden">
+        <div class="schulden-kopf">
+          <div class="schulden-info">Für größere Summen, die nach und nach zurückgezahlt werden. Zählt nicht zum Alltags-Stand oben.</div>
+          <button class="btn small" id="neueSchuldBtn">+ Neue Schuld</button>
+        </div>
+        <form id="schuldForm" class="schuld-form hidden">
+          <div class="field"><label>Wer hat wem Geld geliehen?</label><div class="arten" id="schuldArten"></div></div>
+          <div class="row field">
+            <input id="sBetrag" inputmode="decimal" placeholder="Betrag €" required>
+            <input id="sTitel" maxlength="120" placeholder="Wofür? (z. B. Auto)">
+            <input id="sDatum" class="datum-feld" type="date" required>
+          </div>
+          <div class="actions" style="display:flex;gap:8px">
+            <button class="btn" style="flex:1">Schuld eintragen</button>
+            <button type="button" class="btn ghost" id="schuldAbbr">Abbrechen</button>
+          </div>
+          <div class="err" id="schuldErr"></div>
+        </form>
+        <div id="schuldenListe"></div>
+      </div>
     </div>
   </section>
 </main>
@@ -423,9 +481,15 @@ async function start() {
 }
 
 async function laden() {
-  const { data, error } = await sb.from('eintraege').select('*').order('datum', { ascending: false }).order('created_at', { ascending: false });
-  if (error) { toast('Fehler beim Laden'); return; }
-  eintraege = data || [];
+  const [r1, r2s, r3] = await Promise.all([
+    sb.from('eintraege').select('*').order('datum', { ascending: false }).order('created_at', { ascending: false }),
+    sb.from('schulden').select('*').order('datum', { ascending: false }).order('created_at', { ascending: false }),
+    sb.from('schuld_zahlungen').select('*').order('datum', { ascending: false }).order('created_at', { ascending: false })
+  ]);
+  if (r1.error) { toast('Fehler beim Laden'); return; }
+  eintraege = r1.data || [];
+  schulden = r2s.data || []; zahlungen = r3.data || [];
+  zeichneSchulden();
   zeichneStand();
   zeichneListe();
   zeichneUebersicht();
@@ -435,6 +499,8 @@ function starteLive() {
   if (kanal) return;
   kanal = sb.channel('eintraege-live')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'eintraege' }, () => laden())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'schulden' }, () => laden())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'schuld_zahlungen' }, () => laden())
     .subscribe();
 }
 function stoppeLive() { if (kanal) { sb.removeChannel(kanal); kanal = null; } }
@@ -450,15 +516,18 @@ const stand = () => Math.round(eintraege.reduce((s, e) => s + wirkungFuerMich(e)
 function zeichneAnfragen() {
   const nL = eintraege.filter(e => e.loeschen_angefragt_von && e.loeschen_angefragt_von !== ich.id).length;
   const nA = eintraege.filter(e => e.aenderung && e.aenderung_von !== ich.id).length;
-  const n = nL + nA;
+  const nS = schulden.filter(s => s.loeschen_angefragt_von && s.loeschen_angefragt_von !== ich.id).length
+    + zahlungen.filter(z => z.loeschen_angefragt_von && z.loeschen_angefragt_von !== ich.id).length;
+  const n = nL + nA + nS;
   const b = $('anfrageBanner');
   b.classList.toggle('hidden', !n);
   if (n) {
     const teile = [];
     if (nA) teile.push(`${nA === 1 ? 'einen Eintrag' : nA + ' Einträge'} ändern`);
     if (nL) teile.push(`${nL === 1 ? 'einen Eintrag' : nL + ' Einträge'} löschen`);
+    if (nS) teile.push(`bei den Schulden ${nS === 1 ? 'etwas' : nS + ' Dinge'} löschen`);
     b.innerHTML = `🔔 ${esc(partnerName())} möchte ${teile.join(' und ')} – bitte unten bestätigen oder ablehnen.`;
-    b.onclick = () => { tabWechsel(false); document.querySelector('.anfrage.fremd')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+    b.onclick = () => { tabWechsel(nL + nA ? 'liste' : 'schulden'); document.querySelector((nL + nA ? '#liste' : '#schuldenView') + ' .anfrage.fremd')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
   }
 }
 
@@ -657,12 +726,15 @@ $('fotoView').onclick = () => { $('fotoView').classList.add('hidden'); $('fotoGr
 
 /* ---------- Übersicht ---------- */
 let uebMonat = null;
-$('tabListe').onclick = () => tabWechsel(false);
-$('tabUeber').onclick = () => tabWechsel(true);
-function tabWechsel(ueb) {
-  $('tabListe').classList.toggle('active', !ueb); $('tabUeber').classList.toggle('active', ueb);
-  $('liste').classList.toggle('hidden', ueb); $('uebersicht').classList.toggle('hidden', !ueb);
-  if (ueb) zeichneUebersicht();
+$('tabListe').onclick = () => tabWechsel('liste');
+$('tabSchulden').onclick = () => tabWechsel('schulden');
+$('tabUeber').onclick = () => tabWechsel('ueber');
+function tabWechsel(t) {
+  if (t === false) t = 'liste'; if (t === true) t = 'ueber';
+  $('tabListe').classList.toggle('active', t === 'liste'); $('tabSchulden').classList.toggle('active', t === 'schulden'); $('tabUeber').classList.toggle('active', t === 'ueber');
+  $('liste').classList.toggle('hidden', t !== 'liste'); $('schuldenView').classList.toggle('hidden', t !== 'schulden'); $('uebersicht').classList.toggle('hidden', t !== 'ueber');
+  if (t === 'ueber') zeichneUebersicht();
+  if (t === 'schulden') zeichneSchulden();
 }
 function monatPlus(ym, n) { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
 
@@ -980,6 +1052,132 @@ $('bonEintragen').onclick = async () => {
   toast('Kassenbon eingetragen ✔');
   laden();
 };
+
+/* ---------- Schulden (größere Summen) ---------- */
+let schulden = [], zahlungen = [];
+let schuldForm = { geber: null };
+const bezahltVon = id => r2(zahlungen.filter(z => z.schuld_id === id).reduce((s, z) => s + Number(z.betrag), 0));
+const restVon = s => r2(Number(s.betrag) - bezahltVon(s.id));
+// Aus meiner Sicht: + = Partner schuldet mir noch, − = ich schulde noch
+const schuldenSaldo = () => r2(schulden.reduce((sum, s) => sum + (s.geber === ich.id ? 1 : -1) * Math.max(0, restVon(s)), 0));
+
+function zeichneSchuldHinweis() {
+  const el = $('schuldHinweis'); if (!el || !ich) return;
+  const s = schuldenSaldo();
+  el.classList.toggle('hidden', Math.abs(s) < 0.005);
+  if (Math.abs(s) >= 0.005) {
+    el.innerHTML = s > 0 ? `Dazu Schulden: ${esc(partnerName())} schuldet dir noch <b>${euro(s)}</b> ›` : `Dazu Schulden: Du schuldest ${esc(partnerName())} noch <b>${euro(-s)}</b> ›`;
+    el.onclick = () => { tabWechsel('schulden'); $('schuldenView').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  }
+}
+
+$('neueSchuldBtn').onclick = () => {
+  if (!partner) { toast('Deine Freundin muss sich erst registrieren.'); return; }
+  schuldForm.geber = ich.id; $('sBetrag').value = ''; $('sTitel').value = ''; $('sDatum').value = heute(); $('schuldErr').textContent = '';
+  $('schuldForm').classList.remove('hidden'); $('neueSchuldBtn').classList.add('hidden');
+  zeichneSchuldArten(); $('sBetrag').focus();
+};
+$('schuldAbbr').onclick = () => { $('schuldForm').classList.add('hidden'); $('neueSchuldBtn').classList.remove('hidden'); };
+function zeichneSchuldArten() {
+  const pn = esc(partnerName());
+  const a = [{ g: ich.id, t: `Ich habe ${pn} Geld geliehen`, i: '→' }, { g: partner.id, t: `${pn} hat mir Geld geliehen`, i: '←' }];
+  $('schuldArten').innerHTML = a.map(x => `<button type="button" data-g="${x.g}" class="${x.g === schuldForm.geber ? 'active' : ''}"><span class="ai">${x.i}</span>${x.t}</button>`).join('');
+  $('schuldArten').querySelectorAll('button').forEach(b => b.onclick = () => { schuldForm.geber = b.dataset.g; zeichneSchuldArten(); });
+}
+$('schuldForm').onsubmit = async e => {
+  e.preventDefault(); $('schuldErr').textContent = '';
+  const betrag = parseBetrag($('sBetrag').value);
+  if (!betrag) { $('schuldErr').textContent = 'Bitte einen gültigen Betrag eingeben.'; return; }
+  const titel = $('sTitel').value.trim();
+  const wer = schuldForm.geber === ich.id ? `Du hast ${partnerName()} ${euro(betrag)} geliehen` : `${partnerName()} hat dir ${euro(betrag)} geliehen`;
+  if (!confirm(`${wer}${titel ? ' für „' + titel + '“' : ''}. Eintragen?`)) return;
+  const { error } = await sb.from('schulden').insert({ betrag, titel, geber: schuldForm.geber, datum: $('sDatum').value || heute() });
+  if (error) { $('schuldErr').textContent = uebersetze(error.message); return; }
+  $('schuldForm').classList.add('hidden'); $('neueSchuldBtn').classList.remove('hidden');
+  toast('Schuld eingetragen ✔'); laden();
+};
+
+function zeichneSchulden() {
+  zeichneSchuldHinweis();
+  if (!ich || $('schuldenView').classList.contains('hidden')) return;
+  const pn = esc(partnerName());
+  if (!schulden.length) { $('schuldenListe').innerHTML = '<div class="leer">Keine Schulden eingetragen. 🎉</div>'; return; }
+  const sortiert = [...schulden].sort((a, b) => (restVon(a) <= 0) - (restVon(b) <= 0));
+  $('schuldenListe').innerHTML = sortiert.map(s => {
+    const rest = restVon(s), bez = bezahltVon(s.id), fertig = rest <= 0.005;
+    const ichGeber = s.geber === ich.id;
+    const pct = Math.min(100, Math.round(bez / Number(s.betrag) * 100));
+    const d = new Date(s.datum + 'T12:00:00').toLocaleDateString('de-DE');
+    const zs = zahlungen.filter(z => z.schuld_id === s.id);
+    let anfrage = '';
+    if (s.loeschen_angefragt_von) anfrage = s.loeschen_angefragt_von === ich.id
+      ? `<div class="anfrage"><span class="atext">🗑️ Du möchtest diese Schuld löschen – wartet auf ${pn}.</span> <button class="btn small ghost" data-snein="${s.id}">Doch behalten</button></div>`
+      : `<div class="anfrage fremd"><span class="atext">🗑️ ${pn} möchte diese Schuld löschen.</span> <span class="aknoepfe"><button class="btn small" data-sja="${s.id}">Löschen</button> <button class="btn small ghost" data-snein="${s.id}">Behalten</button></span></div>`;
+    const zListe = zs.map(z => {
+      const zd = new Date(z.datum + 'T12:00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' });
+      let za = '';
+      if (z.loeschen_angefragt_von) za = z.loeschen_angefragt_von === ich.id
+        ? `<div class="anfrage klein"><span class="atext">🗑️ Löschen angefragt – wartet auf ${pn}.</span> <button class="btn small ghost" data-znein="${z.id}">Doch behalten</button></div>`
+        : `<div class="anfrage fremd klein"><span class="atext">🗑️ ${pn} möchte diese Rückzahlung löschen.</span> <span class="aknoepfe"><button class="btn small" data-zja="${z.id}">Löschen</button> <button class="btn small ghost" data-znein="${z.id}">Behalten</button></span></div>`;
+      return `<div class="zahlung ${z.loeschen_angefragt_von ? 'loeschen' : ''}"><span>${zd}</span><span class="zt">${ichGeber ? pn + ' hat dir' : 'Du hast ' + pn} zurückgezahlt${z.notiz ? ' · ' + esc(z.notiz) : ''} <span class="von">· eingetragen von ${vonWem(z.erstellt_von)}</span></span><b>${euro(Number(z.betrag))}</b>${z.loeschen_angefragt_von ? '' : `<button class="icon" title="Löschen anfragen" data-zdel="${z.id}">✕</button>`}</div>${za}`;
+    }).join('');
+    return `<div class="schuld ${fertig ? 'erledigt' : ''} ${s.loeschen_angefragt_von ? 'loeschen' : ''}">
+      <div class="s-kopf">
+        <div class="s-text"><div class="titel">${esc(s.titel) || 'Ohne Beschreibung'}${fertig ? ' <span class="tag ich">Abbezahlt ✓</span>' : ''}</div>
+          <div class="meta">${d} · ${ichGeber ? `Du hast ${pn} ${euro(Number(s.betrag))} geliehen` : `${pn} hat dir ${euro(Number(s.betrag))} geliehen`} <span class="von">· eingetragen von ${vonWem(s.erstellt_von)}</span></div></div>
+        <div class="s-rest ${fertig ? 'neutral' : ichGeber ? 'plus' : 'minus'}">${euro(Math.max(0, rest))}<small>${fertig ? 'alles zurück' : ichGeber ? pn + ' schuldet dir noch' : 'du schuldest noch'}</small></div>
+      </div>
+      <div class="bahn"><div style="width:${pct}%"></div></div>
+      <div class="s-fort">${euro(bez)} von ${euro(Number(s.betrag))} zurückgezahlt (${pct} %)</div>
+      ${fertig || s.loeschen_angefragt_von ? '' : `<div class="s-aktion">
+        <input class="rate" inputmode="decimal" placeholder="Betrag €" data-rate-in="${s.id}">
+        <button class="btn small" data-rate="${s.id}">${ichGeber ? pn + ' hat zurückgezahlt' : 'Ich habe zurückgezahlt'}</button>
+        <button class="btn small ghost" data-rest="${s.id}" title="Den ganzen Rest eintragen">Rest ${euro(rest)}</button>
+      </div>`}
+      ${zs.length ? `<div class="zahlungen">${zListe}</div>` : ''}
+      <div class="s-fuss">${s.loeschen_angefragt_von ? '' : `<button class="btn small ghost" data-sdel="${s.id}">Schuld löschen…</button>`}</div>
+      ${anfrage}
+    </div>`;
+  }).join('');
+  const L = $('schuldenListe');
+  L.querySelectorAll('[data-rate]').forEach(b => b.onclick = () => rateEintragen(b.dataset.rate, L.querySelector(`[data-rate-in="${b.dataset.rate}"]`).value));
+  L.querySelectorAll('[data-rate-in]').forEach(i => i.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); rateEintragen(i.dataset.rateIn, i.value); } });
+  L.querySelectorAll('[data-rest]').forEach(b => b.onclick = () => { const s = schulden.find(x => x.id === b.dataset.rest); rateEintragen(s.id, String(restVon(s)).replace('.', ',')); });
+  L.querySelectorAll('[data-sdel]').forEach(b => b.onclick = () => anfrageSetzen('schulden', b.dataset.sdel, true, 'diese Schuld samt allen Rückzahlungen'));
+  L.querySelectorAll('[data-snein]').forEach(b => b.onclick = () => anfrageSetzen('schulden', b.dataset.snein, false));
+  L.querySelectorAll('[data-sja]').forEach(b => b.onclick = () => endgueltigLoeschen('schulden', b.dataset.sja));
+  L.querySelectorAll('[data-zdel]').forEach(b => b.onclick = () => anfrageSetzen('schuld_zahlungen', b.dataset.zdel, true, 'diese Rückzahlung'));
+  L.querySelectorAll('[data-znein]').forEach(b => b.onclick = () => anfrageSetzen('schuld_zahlungen', b.dataset.znein, false));
+  L.querySelectorAll('[data-zja]').forEach(b => b.onclick = () => endgueltigLoeschen('schuld_zahlungen', b.dataset.zja));
+}
+
+async function rateEintragen(id, wert) {
+  const s = schulden.find(x => x.id === id); if (!s) return;
+  const betrag = parseBetrag(wert);
+  if (!betrag) { toast('Bitte einen Betrag eingeben'); return; }
+  const rest = restVon(s);
+  if (betrag > rest + 0.005) { toast(`Es sind nur noch ${euro(rest)} offen`); return; }
+  const pn = partnerName();
+  const satz = s.geber === ich.id ? `${pn} hat dir ${euro(betrag)} zurückgezahlt` : `Du hast ${pn} ${euro(betrag)} zurückgezahlt`;
+  if (!confirm(`${satz}${s.titel ? ' (' + s.titel + ')' : ''}. Eintragen?`)) return;
+  const { error } = await sb.from('schuld_zahlungen').insert({ schuld_id: id, betrag, datum: heute() });
+  if (error) { toast(uebersetze(error.message)); return; }
+  toast(betrag >= rest - 0.005 ? 'Komplett abbezahlt 🎉' : 'Rückzahlung eingetragen ✔'); laden();
+}
+
+async function anfrageSetzen(tabelle, id, an, was) {
+  if (an && !confirm(`${was.charAt(0).toUpperCase() + was.slice(1)} löschen?\n\n${partnerName()} muss das Löschen noch bestätigen.`)) return;
+  const { error } = await sb.from(tabelle).update({ loeschen_angefragt_von: an ? ich.id : null }).eq('id', id);
+  if (error) { toast(uebersetze(error.message)); return; }
+  toast(an ? `Anfrage geschickt – ${partnerName()} muss bestätigen` : 'Bleibt bestehen'); laden();
+}
+async function endgueltigLoeschen(tabelle, id) {
+  if (!confirm('Endgültig löschen?')) return;
+  const { data, error } = await sb.from(tabelle).delete().eq('id', id).select('id');
+  if (error) { toast(uebersetze(error.message)); return; }
+  if (!data || !data.length) { toast('Löschen nicht möglich'); laden(); return; }
+  toast('Gelöscht'); laden();
+}
 
 /* ---------- Los ---------- */
 // iPhone/Safari: Zoomen mit zwei Fingern verhindern
