@@ -13,6 +13,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="bonscan.js?v=2"></script>
 <style>
   :root {
     --bg: #0e0f13; --card: #17181e; --card2: #1e2028; --ink: #ecedf1; --muted: #8b8e99; --line: #262833;
@@ -113,6 +114,7 @@
   .preisbox .unter { font-size: 11px; color: var(--muted); text-align: right; margin-top: 3px; line-height: 1.3; }
   .preisbox .unter:empty { display: none; }
   .preisbox .halb { color: #c7d2fe; font-weight: 600; }
+  .preisbox .korr { color: var(--minus); }
   .pos .seg { padding: 3px; gap: 2px; }
   .pos .seg button { padding: 6px 9px; font-size: 13px; flex: none; }
   .pos .seg button.active[data-w="ich"] { background: #14532d; color: #bbf7d0; }
@@ -234,6 +236,14 @@
   .anfrage.klein { margin: 4px 0 8px; font-size: 13px; }
   .schuld .anfrage { margin: 12px 0 0; }
   @media (max-width: 560px) { .schulden-kopf { flex-direction: column; align-items: stretch; } .s-rest { font-size: 18px; } }
+
+  .bon-uebrig { margin-top: 14px; border: 1px dashed var(--line); border-radius: 12px; padding: 10px; }
+  .ue-titel { font-size: 12px; color: var(--muted); margin: 0 4px 6px; }
+  .ue-zeile { display: flex; width: 100%; gap: 10px; align-items: center; background: transparent; border: 0; color: var(--muted); padding: 8px 6px; border-radius: 8px; cursor: pointer; text-align: left; font-size: 14px; }
+  .ue-zeile:hover { background: var(--card2); color: var(--ink); }
+  .ue-zeile span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ue-zeile b { font-variant-numeric: tabular-nums; font-weight: 500; }
+  .ue-zeile .plus { color: var(--accent); font-weight: 700; }
 </style>
 </head>
 <body>
@@ -354,6 +364,7 @@
       <div class="alle">Alles auf einmal: <button data-alle="ich">Ich</button><button data-alle="partner" id="alleP">Partner</button><button data-alle="beide">Beide</button></div>
       <div id="bonPos"></div>
       <button type="button" class="btn ghost small" id="bonPlus" style="margin-top:10px">+ Produkt hinzufügen</button>
+      <div id="bonUebrig" class="bon-uebrig hidden"></div>
       <div class="bon-summen" id="bonSummen"></div>
       <div class="bon-ergebnis" id="bonErgebnis"></div>
       <div class="actions" style="display:flex;gap:8px">
@@ -892,17 +903,18 @@ async function bildVerarbeiten(datei) {
   $('bonInhalt').classList.add('hidden'); $('bonLade').classList.remove('hidden');
   $('bonBalken').style.width = '0%'; $('bonLadeText').textContent = 'Texterkennung wird geladen…';
   try {
-    var bild = await bildVorbereiten(datei);
+    const [vorb] = await Promise.all([
+      (async () => { $('bonLadeText').textContent = 'Bon wird ausgeschnitten und gerade gezogen…'; return BonScan.vorbereiten(datei); })(),
+      ladeTesseract()
+    ]);
+    var bild = vorb;
     $('bonFoto').src = bild.vorschau; $('bonFoto').classList.remove('gross');
-    await ladeTesseract();
     $('bonLadeText').textContent = 'Bon wird gelesen…';
-    const { data } = await Tesseract.recognize(bild.blob, 'deu', {
-      logger: m => { if (m.status === 'recognizing text') $('bonBalken').style.width = Math.round(m.progress * 100) + '%'; }
-    });
-    const erg = bonAuswerten(data.text || '');
+    const gelesen = await BonScan.lesen(bild.leinwand, p => { $('bonBalken').style.width = Math.round(p * 100) + '%'; });
+    const erg = BonScan.auswerten(gelesen.zeilen);
     await zuordnungLaden();
     erg.pos.forEach(p => { const g = gemerkt[normName(p.name)]; if (g !== undefined) { p.wem = g === null ? 'beide' : g === ich.id ? 'ich' : 'partner'; p.gemerkt = true; } });
-    bon = { zahler: ich.id, pos: erg.pos, summeBon: erg.summe, foto: bild.foto };
+    bon = { zahler: ich.id, pos: erg.pos, summeBon: erg.summe, foto: bild.foto, uebrig: erg.uebrig };
     if (erg.laden) $('bonLaden').value = erg.laden; else $('bonLaden').value = '';
     $('bonDatum').value = heute();
     if (!bon.pos.length) toast('Keine Produkte erkannt – bitte von Hand eintragen.');
@@ -916,65 +928,11 @@ async function bildVerarbeiten(datei) {
   zeichneBon();
 }
 
-// Foto verkleinern, in Graustufen umwandeln und Kontrast erhöhen → bessere Erkennung
-function bildVorbereiten(datei) {
-  return new Promise((ok, fehler) => {
-    const img = new Image();
-    img.onload = () => {
-      const max = 2000, f = Math.min(1, max / Math.max(img.width, img.height));
-      const w = Math.round(img.width * f), hh = Math.round(img.height * f);
-      const c = document.createElement('canvas'); c.width = w; c.height = hh;
-      const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, w, hh);
-      const vorschau = c.toDataURL('image/jpeg', 0.7);
-      // kleineres Foto zum Speichern
-      const fs = Math.min(1, 1400 / Math.max(w, hh)), c2 = document.createElement('canvas');
-      c2.width = Math.round(w * fs); c2.height = Math.round(hh * fs);
-      c2.getContext('2d').drawImage(c, 0, 0, c2.width, c2.height);
-      const d = ctx.getImageData(0, 0, w, hh), p = d.data;
-      for (let i = 0; i < p.length; i += 4) {
-        let g = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
-        g = Math.max(0, Math.min(255, (g - 128) * 1.6 + 140));
-        p[i] = p[i + 1] = p[i + 2] = g;
-      }
-      ctx.putImageData(d, 0, 0);
-      c2.toBlob(foto => c.toBlob(blob => ok({ blob, vorschau, foto }), 'image/png'), 'image/jpeg', 0.75);
-      URL.revokeObjectURL(img.src);
-    };
-    img.onerror = () => fehler(new Error('Foto konnte nicht geöffnet werden.'));
-    img.src = URL.createObjectURL(datei);
-  });
-}
-
-function bonAuswerten(text) {
-  const zeilen = text.split('\n').map(z => z.replace(/\s+/g, ' ').trim()).filter(Boolean);
-  const pos = []; let summe = null, laden = null;
-  const ende = /(^|\s)(SUMME|ZU ZAHLEN|ZUZAHLEN|GESAMT|TOTAL|ZW-?SUMME)\b/i;
-  const ignorieren = /(MWST|MW ST|NETTO|BRUTTO|STEUER|BAR\b|GEGEBEN|R[ÜU]CKGELD|EC-?KARTE|KARTENZAHLUNG|GIROCARD|VISA|MASTERCARD|KUNDENBELEG|TERMINAL|BEZAHLUNG|PAYBACK|DATUM|UHRZEIT|BON-?NR|KASSE|FILIALE|STEUER-?NR|UST)/i;
-  const shops = ['REWE','EDEKA','ALDI','LIDL','KAUFLAND','PENNY','NETTO','NORMA','DM','ROSSMANN','REAL','GLOBUS','MARKTKAUF','TEGUT','HIT','NAH UND GUT','FAMILA','COMBI','MÜLLER'];
-  for (const z of zeilen.slice(0, 6)) { const s = shops.find(n => z.toUpperCase().includes(n)); if (s) { laden = s.charAt(0) + s.slice(1).toLowerCase(); break; } }
-  for (const z of zeilen) {
-    const m = z.match(/^(.*?)\s+(-?\d{1,4})\s?[,.]\s?(\d{2})\s?(-)?\s*(?:€|EUR)?\s*(-)?\s*([A-Z*]{1,2}|\d)?\s*$/i);
-    if (ende.test(z)) { if (m) summe = parseFloat(m[2] + '.' + m[3]); if (pos.length) break; else continue; }
-    if (!m || ignorieren.test(z)) continue;
-    let name = m[1].replace(/[|_~"'`]/g, '').replace(/\s*\d+\s*[xX*]\s*$/, '').trim();
-    if (!/pfand/i.test(name) && /^\d+([,.]\d+)?\s*(kg|x|X|\*|St|Stk)?\s*[xX*]?\s*\d*[,.]?\d*\s*(EUR|€)?(\/kg)?$/i.test(name)) continue; // Mengenzeile wie "2 x 0,99"
-    if (name.replace(/[^A-Za-zÄÖÜäöüß]/g, '').length < 2) continue;
-    let preis = parseFloat(m[2] + '.' + m[3]);
-    if (m[4] === '-' || m[5] === '-' || /pfand.?r[üu]ck|rabatt|leergut/i.test(name)) preis = -Math.abs(preis);
-    // Pfand gehört zum Produkt davor → dort mitrechnen
-    const vorher = pos[pos.length - 1];
-    if (/pfand/i.test(name) && preis > 0 && !/r[üu]ck|leergut/i.test(name) && vorher && vorher.preis > 0) {
-      vorher.pfand = r2((vorher.pfand || 0) + preis); vorher.preis = r2(vorher.preis + preis); continue;
-    }
-    pos.push({ name: name.slice(0, 50), preis, wem: 'beide' });
-  }
-  return { pos, summe, laden };
-}
-
 function unterText(p) {
   const t = [];
   if (p.wem === 'beide' && p.preis) t.push(`<span class="halb">je ${euro(r2(p.preis / 2))}</span>`);
   if (p.pfand) t.push(`inkl. ${euro(p.pfand)} Pfand`);
+  if (p.korrigiert) t.push('<span class="korr">per Summe korrigiert</span>');
   return t.join('<br>');
 }
 
@@ -992,11 +950,27 @@ function zeichneBon() {
   $('bonPos').querySelectorAll('.pos').forEach(row => {
     const i = +row.dataset.i;
     row.querySelector('.name').oninput = e => { bon.pos[i].name = e.target.value; };
-    row.querySelector('.preis').oninput = e => { const s = String(e.target.value).trim().replace(/\s|€/g, ''); const neg = s.startsWith('-'); const n = parseBetrag(s.replace('-', '')); bon.pos[i].preis = n ? (neg ? -n : n) : 0; row.querySelector('.unter').innerHTML = unterText(bon.pos[i]); bonRechnen(); };
+    row.querySelector('.preis').oninput = e => { const s = String(e.target.value).trim().replace(/\s|€/g, ''); const neg = s.startsWith('-'); const n = parseBetrag(s.replace('-', '')); bon.pos[i].preis = n ? (neg ? -n : n) : 0; bon.pos[i].korrigiert = false; row.querySelector('.unter').innerHTML = unterText(bon.pos[i]); bonRechnen(); };
     row.querySelectorAll('.seg button').forEach(b => b.onclick = () => { bon.pos[i].wem = b.dataset.w; row.querySelectorAll('.seg button').forEach(x => x.classList.toggle('active', x === b)); row.querySelector('.unter').innerHTML = unterText(bon.pos[i]); bonRechnen(); });
     row.querySelector('.x').onclick = () => { bon.pos.splice(i, 1); zeichneBon(); };
   });
   bonRechnen();
+  zeichneUebrig();
+}
+
+function zeichneUebrig() {
+  const u = (bon.uebrig || []);
+  const el = $('bonUebrig'); el.classList.toggle('hidden', !u.length);
+  if (!u.length) return;
+  el.innerHTML = `<div class="ue-titel">Nicht sicher erkannt – antippen zum Übernehmen</div>` + u.map((x, i) =>
+    `<button type="button" class="ue-zeile" data-ue="${i}"><span>${esc(x.text)}</span><b>${x.preis != null ? euro(x.preis) : 'Preis fehlt'}</b><span class="plus">+</span></button>`).join('');
+  el.querySelectorAll('[data-ue]').forEach(b => b.onclick = () => {
+    const x = bon.uebrig[+b.dataset.ue];
+    bon.pos.push({ name: x.text === '(ohne Namen)' ? '' : x.text, preis: x.preis || 0, wem: 'beide' });
+    bon.uebrig.splice(+b.dataset.ue, 1);
+    zeichneBon();
+    if (!x.preis) { const p = $('bonPos').querySelectorAll('.preis'); p[p.length - 1]?.focus(); }
+  });
 }
 
 document.querySelectorAll('[data-alle]').forEach(b => b.onclick = () => { bon.pos.forEach(p => p.wem = b.dataset.alle); zeichneBon(); });
