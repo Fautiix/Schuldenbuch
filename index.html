@@ -13,7 +13,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="bonscan.js?v=2"></script>
+<script src="bonscan.js?v=3"></script>
 <style>
   :root {
     --bg: #0e0f13; --card: #17181e; --card2: #1e2028; --ink: #ecedf1; --muted: #8b8e99; --line: #262833;
@@ -932,7 +932,7 @@ function unterText(p) {
   const t = [];
   if (p.wem === 'beide' && p.preis) t.push(`<span class="halb">je ${euro(r2(p.preis / 2))}</span>`);
   if (p.pfand) t.push(`inkl. ${euro(p.pfand)} Pfand`);
-  if (p.korrigiert) t.push('<span class="korr">per Summe korrigiert</span>');
+  if (p.korrigiert) t.push(`<span class="korr">${p.korrigiert === 'summe' ? 'aus Summe berechnet' : 'per Summe korrigiert'}</span>`);
   return t.join('<br>');
 }
 

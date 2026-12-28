@@ -615,9 +615,9 @@
   }
   // Preis am Zeilenende finden: "1,99 A", "1.99B", "-0,50", "1,99 €", "12,49 *", "0,25-A", "1 ,99"
   const Z = '0-9OoQDÖöÔ@©°IlSZB|!\\]ıi';
-  const PREIS_RE = new RegExp('(^|[\\s:])(-?)\\s?([' + Z + ']{1,4})\\s?[,.]\\s?([' + Z + 'g]{2})([0-9AB])?(?![0-9])\\s*(-)?\\s*(?:€|EUR|EURO)?\\s*(-)?\\s*([0-9A-Za-z*#]{0,2})?\\s*[*]?\\s*$');
+  const PREIS_RE = new RegExp('(^|[\\s:])(-?)\\s?([' + Z + ']{1,4})\\s?[,.]\\s?([' + Z + 'g]{2})([0-9AB])?(?![0-9])\\s*(-)?\\s*(?:€|EUR|EURO)?\\s*(-)?\\s*([0-9A-Za-z*#+]{0,3})?\\s*[*]?\\s*$');
 
-  const KOPF_FUSS = /^\s*(summe|zu zahlen|zuzahlen|zwischensumme|zw\.?-?summe|gesamt|total|endsumme|betrag|geg\.?|gegeben|bar|r[üu]ckgeld|wechselgeld|ec[- ]?karte|ec\b|girocard|karte|kartenzahlung|kreditkarte|visa|mastercard|maestro|v pay|paypal|apple pay|kundenbeleg|h[äa]ndlerbeleg|terminal|trace|beleg|steuer|mwst|mw\.?st|ust|netto|brutto|[ab]\s*=|[ab]\s+\d|payback|punkte|datum|uhrzeit|bon[- ]?nr|kasse|filiale|tse|signatur|seriennummer|transaktion|eur$|euro$|preis)/i;
+  const KOPF_FUSS = /^\s*(summe|zu zahlen|zuzahlen|zwischensumme|zw\.?-?summe|gesamt|total|endsumme|betrag|geg\.?|gegeben|bar|r[üu]ckgeld|wechselgeld|ec[- ]?karte|ec\b|girocard|karte|kartenzahlung|kreditkarte|visa|mastercard|maestro|v pay|paypal|apple pay|kundenbeleg|h[äa]ndlerbeleg|terminal|trace|beleg[- ]?nr|steuer|mwst|mw\.?st|ust|netto|brutto|[ab]\s*=|[ab]\s+\d|payback|punkte|datum|uhrzeit|bon[- ]?nr|kasse|filiale|tse|signatur|posten|anzahl artikel|seriennummer|transaktion|eur$|euro$|preis)/i;
   const ENDE = /^\s*([s5$][uü][mn][mn][e3e]|zu\s?zahlen|gesamt|total|endsumme|gesamtbetrag|zu zahlender betrag)\b/i;
   const MENGE = /(\d+\s*[s5]t[kc]?\.?\s*[x×*])|(\d+[.,]?\d*\s*(kg|g|stk|st|x|×)\s*[x×*]\s*\d+[.,]\d+)|(^\s*\d+\s*[x×*]\s*\d+[.,]\d{2}\s*$)|(eur\s*\/\s*kg)|(\/\s*kg)|(\d+\s*stk\.?\s*[x×*])|(^\s*\d+[.,]\d{3}\s*kg)/i;
   const SHOPS = ['REWE', 'EDEKA', 'ALDI', 'LIDL', 'KAUFLAND', 'PENNY', 'NETTO', 'NORMA', 'ROSSMANN', 'GLOBUS', 'MARKTKAUF', 'TEGUT', 'HIT', 'FAMILA', 'COMBI', 'MÜLLER', 'DM-DROGERIE', 'DM ', 'REAL', 'NAH UND GUT', 'TRINKGUT', 'ACTION', 'TEDI', 'OBI', 'BAUHAUS', 'HORNBACH', 'IKEA'];
@@ -637,7 +637,7 @@
   }
 
   function nameSaeubern(s) {
-    return randWeg(s).replace(/ı/g, 'i').replace(/@/g, '0').replace(/[|_~"'`´©®°»«<>{}\[\]\\]/g, ' ').replace(/^[^A-Za-zÄÖÜäöüß0-9]+/, '').replace(/\s+[A-Z]$/, '')
+    return randWeg(s).replace(/\s*\d+[,.]\s?\d{2}\s*(€|EUR)?\s*[xX×*]\s*\d+\s*$/, '').replace(/ı/g, 'i').replace(/@/g, '0').replace(/[|_~"'`´©®°»«<>{}\[\]\\]/g, ' ').replace(/^[^A-Za-zÄÖÜäöüß0-9]+/, '').replace(/[\s\/©®|]+$/, '').replace(/\s+[A-Z][A-Z*]?$/, '').replace(/[\s\/©®|.,]+$/, '')
       .replace(/\s*\d+\s*[x×*]\s*$/, '').replace(/\s{2,}/g, ' ').trim();
   }
   const buchstaben = s => (s.match(/[A-Za-zÄÖÜäöüß]/g) || []).length;
@@ -699,6 +699,10 @@
       if (ENDE.test(z)) {
         if (p && p.preis > 0) summe = p.preis;
         else if (texte[i + 1]) { const q = preisAus(texte[i + 1]); if (q && buchstaben(q.rest) < 2) summe = q.preis; }
+        // große Summe unleserlich? Dann den Betrag aus der Zahlungszeile darunter nehmen (EC-Cash, Girocard, Bar …)
+        if (summe === null) for (const n of texte.slice(i + 1, i + 5)) {
+          if (/ec|cash|karte|girocard|bar|gegeben|visa|master|maestro|zahlung/i.test(n)) { const q = preisAus(randWeg(n)); if (q && q.preis > 0) { summe = q.preis; break; } }
+        }
         if (pos.length) break; else continue;
       }
       if (KOPF_FUSS.test(z)) { offenerName = null; continue; }
@@ -709,7 +713,7 @@
       if (!p) {
         // Zeile ohne Preis: vielleicht steht der Preis in der nächsten Zeile (schiefes Foto)
         if (buchstaben(z) >= 3) offenerName = z; else offenerName = null;
-        if (buchstaben(z) >= 3 && pos.length) uebrig.push({ text: nameSaeubern(z), preis: null });
+        if (buchstaben(z) >= 3 && pos.length) uebrig.push({ text: nameSaeubern(z), preis: null, stelle: pos.length });
         continue;
       }
       let name = nameSaeubern(p.rest);
@@ -736,6 +740,16 @@
       pos.push({ name: name.slice(0, 50), preis: r2(preis), wem: 'beide' });
     }
     if (summe) summenKorrektur(pos, summe);
+    // Genau eine Produktzeile ohne lesbaren Preis und die Summe lässt genau diesen Betrag offen → Preis ausrechnen
+    const ohnePreis = uebrig.filter(u => u.preis === null && buchstaben(u.text) >= 3);
+    if (summe && ohnePreis.length === 1) {
+      const offen = r2(summe - pos.reduce((a, p) => a + p.preis, 0));
+      if (offen > 0 && offen < 100) {
+        const u = ohnePreis[0];
+        pos.splice(u.stelle, 0, { name: u.text.slice(0, 50), preis: offen, wem: 'beide', korrigiert: 'summe' });
+        uebrig.splice(uebrig.indexOf(u), 1);
+      }
+    }
     return { pos, summe, laden, uebrig: uebrig.filter(u => u.text && buchstaben(u.text) >= 3 || u.preis != null).slice(0, 15) };
   }
 
