@@ -13,7 +13,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="bonscan.js?v=3"></script>
+<script src="bonscan.js?v=5"></script>
 <style>
   :root {
     --bg: #0e0f13; --card: #17181e; --card2: #1e2028; --ink: #ecedf1; --muted: #8b8e99; --line: #262833;
@@ -903,15 +903,13 @@ async function bildVerarbeiten(datei) {
   $('bonInhalt').classList.add('hidden'); $('bonLade').classList.remove('hidden');
   $('bonBalken').style.width = '0%'; $('bonLadeText').textContent = 'Texterkennung wird geladen…';
   try {
-    const [vorb] = await Promise.all([
-      (async () => { $('bonLadeText').textContent = 'Bon wird ausgeschnitten und gerade gezogen…'; return BonScan.vorbereiten(datei); })(),
-      ladeTesseract()
-    ]);
-    var bild = vorb;
+    await ladeTesseract();
+    var bild = await BonScan.scannen(datei, {
+      fortschritt: p => { $('bonBalken').style.width = Math.round(p * 100) + '%'; },
+      status: t => { $('bonLadeText').textContent = t; }
+    });
     $('bonFoto').src = bild.vorschau; $('bonFoto').classList.remove('gross');
-    $('bonLadeText').textContent = 'Bon wird gelesen…';
-    const gelesen = await BonScan.lesen(bild.leinwand, p => { $('bonBalken').style.width = Math.round(p * 100) + '%'; });
-    const erg = BonScan.auswerten(gelesen.zeilen);
+    const erg = bild.erg;
     await zuordnungLaden();
     erg.pos.forEach(p => { const g = gemerkt[normName(p.name)]; if (g !== undefined) { p.wem = g === null ? 'beide' : g === ich.id ? 'ich' : 'partner'; p.gemerkt = true; } });
     bon = { zahler: ich.id, pos: erg.pos, summeBon: erg.summe, foto: bild.foto, uebrig: erg.uebrig };

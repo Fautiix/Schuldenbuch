@@ -98,7 +98,35 @@
 
     const V = linien(true);
     // senkrechte Kante echt? außen (links der linken / rechts der rechten Kante) muss es fast überall dunkler sein
+    // Schrift-Energie (feine Hell-Dunkel-Wechsel): hinter einer echten Papierkante gibt es keine Schrift mehr,
+    // hinter einer Schattenkante auf dem Papier dagegen schon
+    if (!findeBonKanten.E || findeBonKanten.E.length !== w * h) findeBonKanten.E = new Float32Array(w * h);
+    const E = findeBonKanten.E;
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      const m = (g0[i - w - 1] + g0[i - w] + g0[i - w + 1] + g0[i - 1] + g0[i + 1] + g0[i + w - 1] + g0[i + w] + g0[i + w + 1]) / 8;
+      E[i] = Math.abs(g0[i] - m);
+    }
+    function schriftDahinter(c, links) {
+      const t = Math.tan(c.a * Math.PI / 180), breite = Math.max(6, Math.round(w * 0.06));
+      let aussen = 0, innen = 0, na = 0, ni = 0, hellA = 0, hellI = 0, nz = 0;
+      for (let y = Math.round(h * 0.1); y < h * 0.9; y += 2) {
+        const x = c.o + (y - h / 2) * t;
+        let mxA = 0, mxI = 0;
+        for (let d = 4; d < 4 + breite; d++) {
+          const xa = Math.round(links ? x - d : x + d), xi = Math.round(links ? x + d : x - d);
+          if (xa >= 1 && xa < w - 1) { aussen += E[y * w + xa]; na++; mxA = Math.max(mxA, g0[y * w + xa]); }
+          if (xi >= 1 && xi < w - 1) { innen += E[y * w + xi]; ni++; mxI = Math.max(mxI, g0[y * w + xi]); }
+        }
+        hellA += mxA; hellI += mxI; nz++;
+      }
+      if (!na || !ni) return false;
+      const ea = aussen / na, ei = innen / ni;
+      // Schrift dahinter UND dahinter noch Papier (nur etwas dunkler, z. B. im Schatten) → keine Papierkante
+      return ea > 3 && ea > ei * 0.7 && hellA / nz > hellI / nz * 0.55;
+    }
     function echteSenkrechte(c, links, inv) {
+      if (schriftDahinter(c, links)) return false;
       const t = Math.tan(c.a * Math.PI / 180);
       let gut = 0, n = 0;
       for (let y = Math.round(h * 0.05); y < h * 0.95; y++) {
@@ -471,7 +499,16 @@
     return c;
   }
 
-  async function vorbereiten(datei) {
+  // Bild für die Texterkennung aufbereiten. opt.zuschneiden / opt.ausrichten lassen sich für weitere Versuche abschalten.
+  function aufbereiten(bild, W, H, opt) {
+    const ecken = opt.zuschneiden ? findeBon(bild, W, H) : null;
+    let bonBild = geradeZiehen(bild, W, H, ecken);
+    bonBild = randWeiss(belichtungAusgleichen(bonBild));
+    if (opt.ausrichten) bonBild = zeilenAusrichten(bonBild);
+    return { leinwand: aufLeinwand(bonBild), info: { gefunden: !!ecken, winkel: bonBild.winkel || [], ecken, W, H } };
+  }
+
+  async function bildLaden(datei) {
     const bild = await ladeBild(datei);
     const W = bild.width, H = bild.height;
     // Vorschau und Foto zum Speichern (farbig)
@@ -479,14 +516,46 @@
     cv.getContext('2d').drawImage(bild, 0, 0, cv.width, cv.height);
     const vorschau = cv.toDataURL('image/jpeg', 0.7);
     const foto = await new Promise(ok => cv.toBlob(ok, 'image/jpeg', 0.75));
-    const ecken = findeBon(bild, W, H);
-    let bonBild = geradeZiehen(bild, W, H, ecken);
-    bonBild = randWeiss(belichtungAusgleichen(bonBild));
-    bonBild = zeilenAusrichten(bonBild);
-    const winkel = bonBild.winkel;
-    const c = aufLeinwand(bonBild);
+    return { bild, W, H, vorschau, foto };
+  }
+
+  async function vorbereiten(datei, opt = { zuschneiden: true, ausrichten: true }) {
+    const { bild, W, H, vorschau, foto } = await bildLaden(datei);
+    const a = aufbereiten(bild, W, H, opt);
     if (bild.close) bild.close();
-    return { leinwand: c, vorschau, foto, info: { gefunden: !!ecken, winkel, ecken, W, H } };
+    return { leinwand: a.leinwand, vorschau, foto, info: a.info };
+  }
+
+  // Ganzer Ablauf mit Absicherung: wenn der erste Versuch kaum etwas findet, weitere Varianten probieren
+  // und das beste Ergebnis nehmen (z. B. wenn ein Schatten oder eine geknickte Ecke den Zuschnitt verfälscht).
+  async function scannen(datei, { fortschritt: f, status } = {}) {
+    status && status('Bon wird ausgeschnitten und gerade gezogen…');
+    const { bild, W, H, vorschau, foto } = await bildLaden(datei);
+    const versuche = [
+      { zuschneiden: true, ausrichten: true },
+      { zuschneiden: false, ausrichten: true },
+      { zuschneiden: true, ausrichten: false },
+      { zuschneiden: false, ausrichten: false }
+    ];
+    const summePasst = erg => erg.summe && Math.abs(erg.pos.reduce((a, p) => a + p.preis, 0) - erg.summe) < 0.01;
+    const wert = erg => erg.pos.length + (summePasst(erg) ? 100 : 0) + (erg.summe ? 1 : 0);
+    let bestes = null;
+    try {
+      for (let i = 0; i < versuche.length; i++) {
+        if (i) status && status(`Kaum etwas erkannt – Versuch ${i + 1} von ${versuche.length}…`);
+        else status && status('Bon wird gelesen…');
+        const a = aufbereiten(bild, W, H, versuche[i]);
+        const gelesen = await lesen(a.leinwand, p => f && f(p));
+        const erg = auswerten(gelesen.zeilen);
+        if (!bestes || wert(erg) > wert(bestes.erg)) bestes = { erg, info: { ...a.info, versuch: i + 1 }, leinwand: a.leinwand, zeilen: gelesen.zeilen };
+        if (summePasst(erg)) break;                                   // passt genau → fertig
+        const sumPos = erg.pos.reduce((s, p) => s + p.preis, 0);
+        const plausibel = erg.pos.length >= 3 && (!erg.summe || Math.abs(sumPos - erg.summe) < erg.summe * 0.35);
+        if (i === 0 && plausibel) break;                              // erster Versuch ordentlich → kein Nachlesen
+        if (i > 0 && bestes.erg.pos.length >= 3 && wert(bestes.erg) >= wert(erg) && plausibel) break;
+      }
+    } finally { if (bild.close) bild.close(); }
+    return { ...bestes, vorschau, foto };
   }
 
   /* ---------- 3. Texterkennung ---------- */
@@ -617,7 +686,7 @@
   const Z = '0-9OoQDÖöÔ@©°IlSZB|!\\]ıi';
   const PREIS_RE = new RegExp('(^|[\\s:])(-?)\\s?([' + Z + ']{1,4})\\s?[,.]\\s?([' + Z + 'g]{2})([0-9AB])?(?![0-9])\\s*(-)?\\s*(?:€|EUR|EURO)?\\s*(-)?\\s*([0-9A-Za-z*#+]{0,3})?\\s*[*]?\\s*$');
 
-  const KOPF_FUSS = /^\s*(summe|zu zahlen|zuzahlen|zwischensumme|zw\.?-?summe|gesamt|total|endsumme|betrag|geg\.?|gegeben|bar|r[üu]ckgeld|wechselgeld|ec[- ]?karte|ec\b|girocard|karte|kartenzahlung|kreditkarte|visa|mastercard|maestro|v pay|paypal|apple pay|kundenbeleg|h[äa]ndlerbeleg|terminal|trace|beleg[- ]?nr|steuer|mwst|mw\.?st|ust|netto|brutto|[ab]\s*=|[ab]\s+\d|payback|punkte|datum|uhrzeit|bon[- ]?nr|kasse|filiale|tse|signatur|posten|anzahl artikel|seriennummer|transaktion|eur$|euro$|preis)/i;
+  const KOPF_FUSS = /^\s*(summe|zu zahlen|zuzahlen|zwischensumme|zw\.?-?summe|gesamt|total|endsumme|betrag|geg\.?|gegeben|bar|r[üu]ckgeld|wechselgeld|ec[- ]?karte|ec\b|girocard|karte|kartenzahlung|kreditkarte|visa|mastercard|maestro|v pay|paypal|apple pay|kundenbeleg|h[äa]ndlerbeleg|terminal|trace|beleg[- ]?nr|steuer|mwst|mw\.?st|ust|netto|brutto|[ab]\s*=|[ab]\s+\d|payback|punkte|datum|uhrzeit|bon[- ]?nr|kasse|filiale|tse|signatur|posten|anzahl artikel|seriennummer|transaktion|eur$|euro$|preis\s*(eur|€)?\s*$)/i;
   const ENDE = /^\s*([s5$][uü][mn][mn][e3e]|zu\s?zahlen|gesamt|total|endsumme|gesamtbetrag|zu zahlender betrag)\b/i;
   const MENGE = /(\d+\s*[s5]t[kc]?\.?\s*[x×*])|(\d+[.,]?\d*\s*(kg|g|stk|st|x|×)\s*[x×*]\s*\d+[.,]\d+)|(^\s*\d+\s*[x×*]\s*\d+[.,]\d{2}\s*$)|(eur\s*\/\s*kg)|(\/\s*kg)|(\d+\s*stk\.?\s*[x×*])|(^\s*\d+[.,]\d{3}\s*kg)/i;
   const SHOPS = ['REWE', 'EDEKA', 'ALDI', 'LIDL', 'KAUFLAND', 'PENNY', 'NETTO', 'NORMA', 'ROSSMANN', 'GLOBUS', 'MARKTKAUF', 'TEGUT', 'HIT', 'FAMILA', 'COMBI', 'MÜLLER', 'DM-DROGERIE', 'DM ', 'REAL', 'NAH UND GUT', 'TRINKGUT', 'ACTION', 'TEDI', 'OBI', 'BAUHAUS', 'HORNBACH', 'IKEA'];
@@ -753,5 +822,5 @@
     return { pos, summe, laden, uebrig: uebrig.filter(u => u.text && buchstaben(u.text) >= 3 || u.preis != null).slice(0, 15) };
   }
 
-  window.BonScan = { vorbereiten, lesen, auswerten, zeilenBauen, _intern: { findeBon, findeBonKanten, zeilenAusrichten } };
+  window.BonScan = { scannen, vorbereiten, lesen, auswerten, zeilenBauen, _intern: { findeBon, findeBonKanten, zeilenAusrichten } };
 })();
