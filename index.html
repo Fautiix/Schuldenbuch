@@ -52,6 +52,7 @@
   .tabs button.active { background: var(--line); color: var(--ink); font-weight: 600; }
   .linkbtn { display: block; margin: 14px auto 0; background: transparent; border: 0; color: var(--muted); cursor: pointer; font-size: 14px; text-decoration: underline; }
   .linkbtn:hover { color: var(--ink); }
+  @media (max-width: 480px) { #whoName { display: none; } }
 
   .stand { text-align: center; padding: 34px 20px 28px; margin: 14px 0 16px; background: transparent; border: 0; }
   .stand .label { color: var(--muted); font-size: 14px; margin-bottom: 8px; }
@@ -252,7 +253,7 @@
 
 <header>
   <h1>Schuldenbuch</h1>
-  <div class="who hidden" id="who"><span id="whoName"></span><button class="btn ghost small" id="logoutBtn">Abmelden</button></div>
+  <div class="who hidden" id="who"><span id="whoName"></span><button class="btn ghost small" id="pwBtn">Passwort ändern</button><button class="btn ghost small" id="logoutBtn">Abmelden</button></div>
 </header>
 
 <main>
@@ -282,6 +283,7 @@
       <div class="field"><label>Neues Passwort</label><input id="resetPass" type="password" required minlength="6" autocomplete="new-password"></div>
       <div class="field"><label>Noch einmal</label><input id="resetPass2" type="password" required minlength="6" autocomplete="new-password"></div>
       <button class="btn" style="width:100%">Passwort speichern</button>
+      <button type="button" class="btn ghost hidden" style="width:100%;margin-top:8px" id="resetAbbr">Abbrechen</button>
       <div class="err" id="resetErr"></div>
     </form>
   </section>
@@ -449,6 +451,14 @@ $('vergessenBtn').onclick = async () => {
   $('authErr').textContent = 'Wenn die E-Mail registriert ist, kommt gleich ein Link zum Zurücksetzen.';
 };
 
+// Passwort ändern, wenn man angemeldet ist
+let imAendern = false;
+$('pwBtn').onclick = () => {
+  imAendern = true; $('resetPass').value = ''; $('resetPass2').value = ''; $('resetErr').textContent = '';
+  $('resetAbbr').classList.remove('hidden'); zeige('resetView'); $('resetPass').focus();
+};
+$('resetAbbr').onclick = () => { imAendern = false; $('resetAbbr').classList.add('hidden'); zeige('appView'); };
+
 // Neues Passwort speichern
 $('resetForm').onsubmit = async e => {
   e.preventDefault();
@@ -457,7 +467,9 @@ $('resetForm').onsubmit = async e => {
   if (p1 !== p2) { $('resetErr').textContent = 'Die beiden Passwörter sind nicht gleich.'; return; }
   const { error } = await sb.auth.updateUser({ password: p1 });
   if (error) { $('resetErr').textContent = uebersetze(error.message); return; }
-  imReset = false;
+  imReset = false; imAendern = false; $('resetAbbr').classList.add('hidden');
+  $('resetPass').value = ''; $('resetPass2').value = '';
+  history.replaceState(null, '', location.pathname); // Link-Reste aus der Adresse entfernen
   toast('Passwort geändert ✔');
   await start();
 };
@@ -515,6 +527,7 @@ async function personAnlegen(nm) {
 async function start() {
   if (imReset) { zeige('resetView'); stoppeLive(); return; }
   const { data: { session } } = await sb.auth.getSession();
+  if (imReset) { zeige('resetView'); stoppeLive(); return; }
   if (!session) { zeige('loginView'); stoppeLive(); return; }
   const uid = session.user.id;
   const { data: p, error } = await sb.from('personen').select('id,name').order('created_at');
@@ -1203,6 +1216,7 @@ document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preven
 let letzterTipp = 0;
 document.addEventListener('touchend', e => { const t = Date.now(); if (t - letzterTipp < 300 && !e.target.closest('input, textarea, select')) e.preventDefault(); letzterTipp = t; }, { passive: false });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (/type=recovery/.test(location.hash + location.search)) imReset = true;
 sb.auth.onAuthStateChange((ev) => {
   if (ev === 'PASSWORD_RECOVERY') { imReset = true; zeige('resetView'); return; }
   if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') setTimeout(start, 0);
