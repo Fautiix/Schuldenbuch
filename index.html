@@ -50,6 +50,8 @@
   .tabs { display: flex; gap: 4px; margin-bottom: 18px; background: var(--card2); padding: 4px; border-radius: 12px; }
   .tabs button { flex: 1; border: 0; background: transparent; padding: 8px; border-radius: 9px; cursor: pointer; color: var(--muted); }
   .tabs button.active { background: var(--line); color: var(--ink); font-weight: 600; }
+  .linkbtn { display: block; margin: 14px auto 0; background: transparent; border: 0; color: var(--muted); cursor: pointer; font-size: 14px; text-decoration: underline; }
+  .linkbtn:hover { color: var(--ink); }
 
   .stand { text-align: center; padding: 34px 20px 28px; margin: 14px 0 16px; background: transparent; border: 0; }
   .stand .label { color: var(--muted); font-size: 14px; margin-bottom: 8px; }
@@ -269,6 +271,19 @@
       <button class="btn" style="width:100%" id="authBtn">Anmelden</button>
       <div class="err" id="authErr"></div>
     </form>
+    <button type="button" id="vergessenBtn" class="linkbtn">Passwort vergessen?</button>
+  </section>
+
+  <!-- Neues Passwort setzen (nach Klick auf den Link aus der E-Mail) -->
+  <section id="resetView" class="card login hidden">
+    <h2>Neues Passwort</h2>
+    <p>Gib dein neues Passwort ein.</p>
+    <form id="resetForm">
+      <div class="field"><label>Neues Passwort</label><input id="resetPass" type="password" required minlength="6" autocomplete="new-password"></div>
+      <div class="field"><label>Noch einmal</label><input id="resetPass2" type="password" required minlength="6" autocomplete="new-password"></div>
+      <button class="btn" style="width:100%">Passwort speichern</button>
+      <div class="err" id="resetErr"></div>
+    </form>
   </section>
 
   <!-- Name nachtragen -->
@@ -403,7 +418,7 @@ let form = { zahler: null, typ: 'geliehen', bearbeiteId: null };
 let kanal = null;
 
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200); }
-function zeige(view) { ['loginView', 'nameView', 'appView'].forEach(v => $(v).classList.toggle('hidden', v !== view)); $('who').classList.toggle('hidden', view !== 'appView'); }
+function zeige(view) { ['loginView', 'nameView', 'resetView', 'appView'].forEach(v => $(v).classList.toggle('hidden', v !== view)); $('who').classList.toggle('hidden', view !== 'appView'); }
 const name = id => (personen.find(p => p.id === id) || {}).name || '?';
 const partnerName = () => partner ? partner.name : 'Partner';
 
@@ -419,6 +434,33 @@ function setModus(m) {
 }
 $('tabLogin').onclick = () => setModus('login');
 $('tabSignup').onclick = () => setModus('signup');
+
+// Passwort vergessen: Link per E-Mail anfordern
+let imReset = false;
+$('vergessenBtn').onclick = async () => {
+  const email = $('authEmail').value.trim();
+  $('authErr').style.color = '';
+  if (!email) { $('authErr').textContent = 'Bitte zuerst deine E-Mail oben eintragen.'; $('authEmail').focus(); return; }
+  $('vergessenBtn').disabled = true;
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+  $('vergessenBtn').disabled = false;
+  if (error) { $('authErr').textContent = uebersetze(error.message); return; }
+  $('authErr').style.color = 'var(--plus)';
+  $('authErr').textContent = 'Wenn die E-Mail registriert ist, kommt gleich ein Link zum Zurücksetzen.';
+};
+
+// Neues Passwort speichern
+$('resetForm').onsubmit = async e => {
+  e.preventDefault();
+  $('resetErr').textContent = '';
+  const p1 = $('resetPass').value, p2 = $('resetPass2').value;
+  if (p1 !== p2) { $('resetErr').textContent = 'Die beiden Passwörter sind nicht gleich.'; return; }
+  const { error } = await sb.auth.updateUser({ password: p1 });
+  if (error) { $('resetErr').textContent = uebersetze(error.message); return; }
+  imReset = false;
+  toast('Passwort geändert ✔');
+  await start();
+};
 
 $('authForm').onsubmit = async e => {
   e.preventDefault();
@@ -448,6 +490,8 @@ function uebersetze(m) {
   if (/Email not confirmed/i.test(m)) return 'Bitte zuerst die E-Mail bestätigen.';
   if (/schon zwei Personen/i.test(m)) return 'Das Schuldenbuch hat schon zwei Personen.';
   if (/at least 6/i.test(m)) return 'Das Passwort braucht mindestens 6 Zeichen.';
+  if (/same.*password|different from the old/i.test(m)) return 'Das neue Passwort muss sich vom alten unterscheiden.';
+  if (/rate limit|too many/i.test(m)) return 'Zu viele Versuche. Bitte ein paar Minuten warten.';
   return m;
 }
 
@@ -469,6 +513,7 @@ async function personAnlegen(nm) {
 
 /* ---------- Start ---------- */
 async function start() {
+  if (imReset) { zeige('resetView'); stoppeLive(); return; }
   const { data: { session } } = await sb.auth.getSession();
   if (!session) { zeige('loginView'); stoppeLive(); return; }
   const uid = session.user.id;
@@ -1158,7 +1203,10 @@ document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preven
 let letzterTipp = 0;
 document.addEventListener('touchend', e => { const t = Date.now(); if (t - letzterTipp < 300 && !e.target.closest('input, textarea, select')) e.preventDefault(); letzterTipp = t; }, { passive: false });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') setTimeout(start, 0); });
+sb.auth.onAuthStateChange((ev) => {
+  if (ev === 'PASSWORD_RECOVERY') { imReset = true; zeige('resetView'); return; }
+  if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') setTimeout(start, 0);
+});
 start();
 </script>
 </body>
