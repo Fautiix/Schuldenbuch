@@ -681,13 +681,21 @@ function zeichneForm() {
 function zeichneHinweis() {
   if (!partner) return;
   const betrag = parseBetrag($('fBetrag').value);
-  const b = betrag ? euro(form.typ === 'geteilt' ? r2(betrag / 2) : betrag) : 'der Betrag';
   const pn = partnerName(), ichZahle = form.zahler === ich.id;
-  let t;
-  if (form.typ === 'rueckzahlung') t = ichZahle ? `Danach schuldest du ${pn} ${b} weniger.` : `Danach schuldet ${pn} dir ${b} weniger.`;
-  else t = ichZahle ? `Danach schuldet ${pn} dir ${b} mehr.` : `Danach schuldest du ${pn} ${b} mehr.`;
-  if (!betrag) t = t.replace(`${b} `, 'den Betrag ').replace('der Betrag', 'den Betrag');
-  $('hinweis').textContent = t;
+  // Wirkung aus meiner Sicht: + = Partner schuldet mir mehr / ich schulde weniger
+  const d = (ichZahle ? 1 : -1) * (betrag ? (form.typ === 'geteilt' ? r2(betrag / 2) : betrag) : 0);
+  const alt = stand(), neu = r2(alt - (form.bearbeiteId ? wirkungFuerMich(eintraege.find(x => x.id === form.bearbeiteId) || { betrag: 0, bezahlt_von: ich.id, typ: 'geliehen' }) : 0) + d);
+  const satz = s => Math.abs(s) < 0.005 ? 'seid ihr quitt' : s > 0 ? `schuldet ${pn} dir ${euro(s)}` : `schuldest du ${pn} ${euro(-s)}`;
+  if (!betrag) {
+    $('hinweis').textContent = form.typ === 'rueckzahlung'
+      ? (ichZahle ? `Du gibst ${pn} Geld.` : `${pn} gibt dir Geld.`)
+      : (ichZahle ? `${pn} schuldet dir dann den Betrag.` : `Du schuldest ${pn} dann den Betrag.`);
+    return;
+  }
+  let t = `Danach ${satz(neu)}`;
+  if (form.typ === 'rueckzahlung' && ichZahle && alt > 0.005) t += ` – Achtung: ${pn} schuldet dir gerade schon etwas. Meintest du „${pn} hat mir Geld zurückgegeben“?`;
+  if (form.typ === 'rueckzahlung' && !ichZahle && alt < -0.005) t += ` – Achtung: du schuldest ${pn} gerade etwas. Meintest du „Ich habe ${pn} Geld zurückgegeben“?`;
+  $('hinweis').textContent = t + (t.endsWith('?') ? '' : '.');
 }
 $('fBetrag').addEventListener('input', zeichneHinweis);
 
