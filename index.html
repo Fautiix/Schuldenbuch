@@ -288,6 +288,13 @@
     </form>
   </section>
 
+  <!-- Verbindung wird aufgebaut (angemeldet, aber gerade kein Netz) -->
+  <section id="verbindeView" class="card login hidden" style="text-align:center">
+    <h2 id="verbindeText">Verbinde…</h2>
+    <p>Du bleibst angemeldet.</p>
+    <button class="btn ghost" id="verbindeBtn">Jetzt nochmal versuchen</button>
+  </section>
+
   <!-- Name nachtragen -->
   <section id="nameView" class="card login hidden">
     <h2>Wie heißt du?</h2>
@@ -420,7 +427,7 @@ let form = { zahler: null, typ: 'geliehen', bearbeiteId: null };
 let kanal = null;
 
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200); }
-function zeige(view) { ['loginView', 'nameView', 'resetView', 'appView'].forEach(v => $(v).classList.toggle('hidden', v !== view)); $('who').classList.toggle('hidden', view !== 'appView'); }
+function zeige(view) { ['loginView', 'nameView', 'resetView', 'verbindeView', 'appView'].forEach(v => $(v).classList.toggle('hidden', v !== view)); $('who').classList.toggle('hidden', view !== 'appView'); }
 const name = id => (personen.find(p => p.id === id) || {}).name || '?';
 const partnerName = () => partner ? partner.name : 'Partner';
 
@@ -524,14 +531,32 @@ async function personAnlegen(nm) {
 }
 
 /* ---------- Start ---------- */
-async function start() {
+// Ist noch eine Anmeldung auf dem Gerät gespeichert? Dann nie die Anmeldeseite zeigen, nur weil das Netz gerade hakt.
+const loginGespeichert = () => { try { return !!localStorage.getItem('schuldenbuch-login'); } catch (e) { return false; } };
+let startLauf = 0, nochmalTimer = null;
+function spaeterNochmal(versuch) {
+  zeige('verbindeView');
+  $('verbindeText').textContent = versuch < 2 ? 'Verbinde…' : 'Keine Verbindung – versuche es weiter…';
+  clearTimeout(nochmalTimer);
+  nochmalTimer = setTimeout(() => start(versuch + 1), Math.min(15000, 1000 * 2 ** versuch));
+}
+window.addEventListener('online', () => { if (!$('verbindeView').classList.contains('hidden')) start(0); });
+
+async function start(versuch = 0) {
+  const lauf = ++startLauf; clearTimeout(nochmalTimer);
   if (imReset) { zeige('resetView'); stoppeLive(); return; }
-  const { data: { session } } = await sb.auth.getSession();
+  let session = null;
+  try { session = (await sb.auth.getSession()).data.session; } catch (e) { session = null; }
+  if (lauf !== startLauf) return;
   if (imReset) { zeige('resetView'); stoppeLive(); return; }
-  if (!session) { zeige('loginView'); stoppeLive(); return; }
+  if (!session) {
+    if (loginGespeichert()) { spaeterNochmal(versuch); return; } // Anmeldung vorhanden, nur gerade nicht erreichbar
+    zeige('loginView'); stoppeLive(); return;
+  }
   const uid = session.user.id;
   const { data: p, error } = await sb.from('personen').select('id,name').order('created_at');
-  if (error) { zeige('loginView'); $('authErr').textContent = error.message; return; }
+  if (lauf !== startLauf) return;
+  if (error) { spaeterNochmal(versuch); return; }
   personen = p || [];
   ich = personen.find(x => x.id === uid);
   if (!ich) {
@@ -1217,9 +1242,12 @@ let letzterTipp = 0;
 document.addEventListener('touchend', e => { const t = Date.now(); if (t - letzterTipp < 300 && !e.target.closest('input, textarea, select')) e.preventDefault(); letzterTipp = t; }, { passive: false });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (/type=recovery/.test(location.hash + location.search)) imReset = true;
-sb.auth.onAuthStateChange((ev) => {
+$('verbindeBtn').onclick = () => start(0);
+sb.auth.onAuthStateChange((ev, session) => {
   if (ev === 'PASSWORD_RECOVERY') { imReset = true; zeige('resetView'); return; }
-  if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') setTimeout(start, 0);
+  // SIGNED_IN kommt auch beim Zurückkehren in die App – dann nur neu laden statt alles neu aufzubauen
+  if (ev === 'SIGNED_IN' && ich && session && session.user.id === ich.id && !$('appView').classList.contains('hidden')) { laden(); return; }
+  if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') setTimeout(() => start(0), 0);
 });
 start();
 </script>
